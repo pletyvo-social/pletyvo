@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { LoadState } from '../components/LoadState'
 import { api, errorText } from './api'
 import { uploadImage as upload } from './media'
@@ -9,6 +9,7 @@ import {
   type ProfileVisibility,
   type WallPolicy,
 } from './myProfile'
+import { useRead } from './query/useRead'
 import type { ProfileView } from './views'
 
 /** `GET /api/v1/profiles/me/settings`, the parts the editor changes. */
@@ -51,31 +52,22 @@ function pictureChange(id: string | undefined, nextUrl: string | undefined, curr
   return !nextUrl && currentUrl ? null : undefined
 }
 
-type State = { status: 'loading' } | { status: 'ready'; profile: MyProfile } | { status: 'failed'; message: string }
+async function readMyProfile(): Promise<MyProfile> {
+  const [view, settings] = await Promise.all([api<ProfileView>('/profiles/me'), api<SettingsView>('/profiles/me/settings')])
+  return { ...fromView(view), ...fromSettings(settings) }
+}
 
 /** The signed-in user's profile, from the server; under `RequireSession`. */
 export function MyProfileProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<State>({ status: 'loading' })
-  const [attempt, setAttempt] = useState(0)
+  const { loaded, restart, edit } = useRead(['my profile'], readMyProfile)
+  const profile = loaded.status === 'ready' ? loaded.data : null
+  const show = useRef(edit)
   useEffect(() => {
-    let live = true
-    Promise.all([api<ProfileView>('/profiles/me'), api<SettingsView>('/profiles/me/settings')]).then(
-      ([view, settings]) => {
-        if (live) setState({ status: 'ready', profile: { ...fromView(view), ...fromSettings(settings) } })
-      },
-      (error: unknown) => {
-        if (live) setState({ status: 'failed', message: errorText(error) })
-      },
-    )
-    return () => {
-      live = false
-    }
-  }, [attempt])
-
-  const loaded = state.status === 'ready' ? state.profile : null
+    show.current = edit
+  })
   const save = useCallback(
     async (next: MyProfile, files: PictureFiles) => {
-      const was = loaded
+      const was = profile
       if (!was) return
 
       const [avatarId, coverId] = await Promise.all([
@@ -108,8 +100,7 @@ export function MyProfileProvider({ children }: { children: ReactNode }) {
       // Whatever the server took is shown, even when the other part failed.
       const view = profileResult.status === 'fulfilled' ? profileResult.value : null
       const settings = settingsResult.status === 'fulfilled' ? settingsResult.value : null
-      const saved: MyProfile = { ...was, ...(view && fromView(view)), ...(settings && fromSettings(settings)) }
-      setState({ status: 'ready', profile: saved })
+      show.current((shown) => ({ ...shown, ...(view && fromView(view)), ...(settings && fromSettings(settings)) }))
       if (view) {
         // The pictures are saved: a retry of the rest mustn't upload them again.
         delete files.avatar
@@ -117,20 +108,17 @@ export function MyProfileProvider({ children }: { children: ReactNode }) {
       }
       for (const result of [profileResult, settingsResult]) if (result.status === 'rejected') throw result.reason
     },
-    [loaded],
+    [profile],
   )
 
-  const value = useMemo(() => (loaded ? { profile: loaded, save } : null), [loaded, save])
+  const value = useMemo(() => profile && { profile, save }, [profile, save])
 
   if (!value) {
     return (
       <LoadState
-        failed={state.status === 'failed'}
-        message={state.status === 'failed' ? state.message : undefined}
-        onRetry={() => {
-          setState({ status: 'loading' })
-          setAttempt((n) => n + 1)
-        }}
+        failed={loaded.status === 'failed'}
+        message={loaded.status === 'failed' ? errorText(loaded.error) : undefined}
+        onRetry={restart}
       />
     )
   }
