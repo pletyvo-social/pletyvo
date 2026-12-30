@@ -1,8 +1,9 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef } from 'react'
 import { api } from './api'
+import { sharedRead } from './query/sharedRead'
 import { useListAt } from './query/useList'
 import { moment } from './query/useRead'
-import { onSignedOut } from './session'
+import { sessionGeneration } from './session'
 import type { FriendLookup, Friendship, FriendSummary, FriendView } from './views'
 
 /*
@@ -103,75 +104,33 @@ export function useFriendList(path: string) {
  * The counts of friends and requests, shared by the menus and the friends
  * page: one copy, read again after anything that changes them.
  */
-let summary: FriendSummary | null = null
-let loading: Promise<void> | null = null
-// Something changed while a read was under way: that read may predate it, so read once more.
-let stale = false
-// Bumped on sign-out, so a read that was under way then is dropped.
-let session = 0
-const listeners = new Set<() => void>()
-
-// Someone else may sign in next: their counts, not these.
-onSignedOut(() => {
-  session += 1
-  summary = null
-  loading = null
-  stale = false
-  listeners.forEach((listener) => listener())
-})
+const summary = sharedRead('friend counts', () => api<FriendSummary>('/friends/summary'))
 
 /**
  * Reads the counts again, after a change. A read already under way may have
- * started before the change, so another follows it.
+ * started before the change, so another follows it: one, which everyone who
+ * waited shares.
  */
-export function refreshFriendSummary(): Promise<void> {
-  if (loading) {
-    stale = true
-    return loading
-  }
-  return readFriendSummary()
-}
-
-/** Reads the counts; a call while one read is under way joins it. */
-function readFriendSummary(): Promise<void> {
-  const at = session
-  loading ??= api<FriendSummary>('/friends/summary')
-    .then(
-      (next) => {
-        if (at !== session) return
-        summary = next
-        listeners.forEach((listener) => listener())
-      },
-      // The counts are an extra: the menus go on without them.
-      () => {},
-    )
-    .finally(() => {
-      if (at !== session) return
-      loading = null
-      if (stale) {
-        stale = false
-        void readFriendSummary()
-      }
-    })
-  return loading
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+export async function refreshFriendSummary(): Promise<void> {
+  const early = summary.reading()
+  const signIn = sessionGeneration()
+  await summary.join()
+  // Someone else may be signed in by now: their counts, not these.
+  if (early && signIn === sessionGeneration()) await summary.join()
 }
 
 /** The counts; null until the first read. Reads them when first used. */
 export function useFriendSummary(): FriendSummary | null {
-  const value = useSyncExternalStore(subscribe, () => summary)
+  const counts = summary.use()
   useEffect(() => {
-    void readFriendSummary()
+    void summary.join()
     // Requests come in while the tab is in the background: count again on return.
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void readFriendSummary()
+      if (document.visibilityState === 'visible') void summary.join()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [])
-  return value
+  // The counts are an extra: the menus go on without them.
+  return counts.status === 'ready' ? counts.data : null
 }

@@ -61,8 +61,21 @@ describe('the counts of friends', () => {
     expect(friends()).toEqual([4, 4])
     expect(server.asked).toHaveLength(2)
 
+    // And the same again, each time.
+    await changed()
     await changed()
     expect(server.asked).toHaveLength(3)
+    await server.answer(SUMMARY, counts(5))
+    expect(server.asked).toHaveLength(4)
+    await server.answer(SUMMARY, counts(6))
+    expect(friends()).toEqual([6, 6])
+    expect(server.asked).toHaveLength(4)
+
+    // One change on its own: one read.
+    await changed()
+    await server.answer(SUMMARY, counts(7))
+    expect(friends()).toEqual([7, 7])
+    expect(server.asked).toHaveLength(5)
   })
 
   it('stay when reading them again fails, and are read when the app comes back', async () => {
