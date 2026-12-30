@@ -1,6 +1,7 @@
-import { ApiError, register } from '@pletyvo/api-client/api'
+import { register } from '@pletyvo/api-client/api'
 import { loadPendingSignup, savePendingSignup, type PendingSignup } from '@pletyvo/api-client/pendingSignup'
 import { useInstance, type InstanceInfo } from '@pletyvo/core/instance'
+import { asUsername, checkSignup, errorAt, type FormError, type FormErrors, MIN_PASSWORD, signupRefusal } from '@pletyvo/core/signInForms'
 import { languages, type Language } from '@pletyvo/i18n'
 import { use, useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -19,11 +20,6 @@ import { useCaptcha } from '../lib/useCaptcha'
 import styles from './AuthPage.module.css'
 import { SignupCodeStep } from './SignupCodeStep'
 
-/** Same rule as the backend's localNameSchema. */
-const USERNAME = /^[a-z0-9_]{3,30}$/
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const MIN_PASSWORD = 8
-
 /** Where to look for another server when this one is closed. */
 const SERVERS_URL = 'https://pletyvo.social'
 
@@ -31,17 +27,6 @@ export function RegisterPage() {
   const server = useInstance()
   return server.registrationOpen ? <RegisterForm server={server} /> : <RegistrationClosed server={server} />
 }
-
-type Field = 'username' | 'email' | 'password' | 'rules' | 'captcha'
-/**
- * Keys under auth.errors, translated at render time so they follow the
- * language, or text the server already translated.
- */
-type FieldError = 'username' | 'email' | 'passwordShort' | 'rules' | 'emailTaken' | 'nameTaken' | 'captchaRequired' | { server: string }
-type Errors = Partial<Record<Field, FieldError>>
-
-/** The body fields a VALIDATION_FAILED issue can point at. */
-const BODY_FIELDS: readonly string[] = ['username', 'email', 'password']
 
 function RegisterForm({ server }: { server: InstanceInfo }) {
   const { t, i18n } = useTranslation()
@@ -52,19 +37,14 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rules, setRules] = useState(false)
-  const [errors, setErrors] = useState<Errors>({})
-  const [formError, setFormError] = useState<string>()
+  const [errors, setErrors] = useState<FormErrors>({})
+  const [formError, setFormError] = useState<FormError>()
   const [busy, setBusy] = useState(false)
   // On a server that confirms addresses: the sign-up waiting for its code.
   const [pending, setPending] = useState<PendingSignup | null>(loadPendingSignup)
   const rulesErrorId = useId()
   // Without rules there is nothing to accept.
   const asksRules = server.rules.length > 0
-  const errorText = (field: Field) => {
-    const error = errors[field]
-    if (!error) return undefined
-    return typeof error === 'string' ? t(`auth.errors.${error}`, { min: MIN_PASSWORD }) : error.server
-  }
 
   const rulesBox = useRef<HTMLInputElement>(null)
 
@@ -84,22 +64,12 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
     return () => offerAccept(null)
   }, [mayAccept, acceptRules, offerAccept])
 
-  function validate(): Errors {
-    return {
-      username: USERNAME.test(username) ? undefined : 'username',
-      email: EMAIL.test(email.trim()) ? undefined : 'email',
-      password: password.length >= MIN_PASSWORD ? undefined : 'passwordShort',
-      rules: rules || !asksRules ? undefined : 'rules',
-      captcha: server.captcha && !captcha.token ? 'captchaRequired' : undefined,
-    }
-  }
-
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    const next = validate()
+    const next = checkSignup({ username, email, password, acceptsRules: rules, captchaToken: captcha.token }, server)
     setErrors(next)
     setFormError(undefined)
-    if (Object.values(next).some(Boolean)) return
+    if (Object.keys(next).length > 0) return
 
     setBusy(true)
     try {
@@ -123,7 +93,9 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
       // The server has seen this token: it can't be used again.
       captcha.reset()
       setBusy(false)
-      showError(error)
+      const refused = signupRefusal(error)
+      setErrors(refused.errors ?? {})
+      setFormError(refused.message)
     }
   }
 
@@ -131,25 +103,6 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
     // The app opens with the offer to install it, unless they've answered it before.
     offerInstall()
     void navigate(returnPath(location.state), { replace: true })
-  }
-
-  function showError(error: unknown) {
-    if (!(error instanceof ApiError)) return setFormError(t('app.errors.unexpected'))
-    switch (error.code) {
-      case 'EMAIL_TAKEN':
-        return setErrors({ email: 'emailTaken' })
-      case 'NAME_TAKEN':
-        return setErrors({ username: 'nameTaken' })
-      case 'CAPTCHA_FAILED':
-        return setErrors({ captcha: { server: error.message } })
-      case 'VALIDATION_FAILED': {
-        const fields = error.issues.filter((issue) => BODY_FIELDS.includes(issue.path))
-        if (fields.length === 0) return setFormError(error.message)
-        return setErrors(Object.fromEntries(fields.map((issue) => [issue.path, { server: issue.message }])))
-      }
-      default:
-        return setFormError(error.message)
-    }
   }
 
   const address = `@${username || t('auth.register.addressPlaceholder')}@${server.host}`
@@ -165,7 +118,7 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
         }}
         onBack={(message, field) => {
           setPending(null)
-          setFormError(message)
+          setFormError(message === undefined ? undefined : { said: message })
           setErrors(field ? { [field]: field === 'email' ? 'emailTaken' : 'nameTaken' } : {})
         }}
         onSignedIn={signedUp}
@@ -185,7 +138,7 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
       <form className={styles.form} onSubmit={(e) => void onSubmit(e)} noValidate>
         {formError && (
           <p className={styles.formError} role="alert">
-            {formError}
+            {errorAt(formError)}
           </p>
         )}
         <TextField
@@ -197,7 +150,7 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
           maxLength={30}
           suffix={`@${server.host}`}
           value={username}
-          onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+          onChange={(e) => setUsername(asUsername(e.target.value))}
           hint={
             <>
               {t('auth.register.usernameHint')}
@@ -206,7 +159,7 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
             </>
           }
           required
-          error={errorText('username')}
+          error={errorAt(errors.username)}
         />
         <TextField
           label={t('auth.fields.email')}
@@ -220,7 +173,7 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
           onChange={(e) => setEmail(e.target.value)}
           hint={t('auth.register.emailHint')}
           required
-          error={errorText('email')}
+          error={errorAt(errors.email)}
         />
         <TextField
           label={t('auth.fields.password')}
@@ -231,7 +184,7 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
           onChange={(e) => setPassword(e.target.value)}
           hint={t('auth.register.passwordHint', { min: MIN_PASSWORD })}
           required
-          error={errorText('password')}
+          error={errorAt(errors.password)}
         />
 
         {asksRules && (
@@ -258,7 +211,7 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
             </label>
             {errors.rules && (
               <p id={rulesErrorId} className={styles.checkError} role="alert">
-                {errorText('rules')}
+                {errorAt(errors.rules)}
               </p>
             )}
           </div>
@@ -269,7 +222,7 @@ function RegisterForm({ server }: { server: InstanceInfo }) {
               captcha.setToken(token)
               // Solved: the "confirm you're not a robot" message no longer applies.
               if (token) setErrors((current) => ({ ...current, captcha: undefined }))
-            }} error={errorText('captcha')} />
+            }} error={errorAt(errors.captcha)} />
         )}
 
         <Button type="submit" className={styles.submit} disabled={busy}>
