@@ -86,6 +86,11 @@ export function photoTotals(list: AlbumList): { photos: number; albums: number }
   }
 }
 
+/** An album as it is now. */
+export function readAlbum(id: string): Promise<AlbumView> {
+  return api<AlbumView>(`/albums/${encodeURIComponent(id)}`)
+}
+
 export type AlbumDraft = { title: string; description: string }
 
 export function createAlbum(draft: AlbumDraft): Promise<AlbumView> {

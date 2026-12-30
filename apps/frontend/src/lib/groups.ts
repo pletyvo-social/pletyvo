@@ -21,6 +21,11 @@ export const SLUG_PATTERN = /^[a-z0-9_]{3,30}$/
 /** One topic: letters (any script), digits, `_` and `-`, starting with a letter or digit. */
 const TOPIC_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N}_-]{0,29}$/u
 
+/** A group as it is now, with where the user stands in it. */
+export function readGroup(slug: string): Promise<GroupView> {
+  return api<GroupView>(`/groups/${encodeURIComponent(slug)}`)
+}
+
 /** `POST /api/v1/groups`. */
 export type NewGroup = {
   slug: string

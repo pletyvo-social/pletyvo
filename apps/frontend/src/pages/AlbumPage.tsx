@@ -19,12 +19,13 @@ import {
   type FileProblem,
   photosPath,
   pickPhotos,
+  readAlbum,
   removePhoto,
   setCaption,
   updateAlbum,
   uploadAlbumPhoto,
 } from '../lib/albums'
-import { api, ApiError, errorText } from '../lib/api'
+import { ApiError, errorText } from '../lib/api'
 import { isHeic, PICTURE_ACCEPT, readHeic } from '../lib/heic'
 import { initialOf, LIMITS } from '../lib/myProfile'
 import { sessionGeneration } from '../lib/session'
@@ -188,7 +189,7 @@ export function AlbumPage() {
       // An answer lost on the way may hide photos that did go in: the album says.
       const inAlbum = new Set<string>()
       try {
-        const now = await api<AlbumView>(`/albums/${encodeURIComponent(view.id)}`)
+        const now = await readAlbum(view.id)
         album.update(() => now)
         now.photos.forEach((photo) => inAlbum.add(photo.image.id))
         settle(inAlbum)
@@ -516,7 +517,7 @@ export function AlbumPage() {
                     throw failure
                   }
                   // Without the album read again, the grid is still right; only the cover may wait.
-                  return api<AlbumView>(`/albums/${encodeURIComponent(view.id)}`).catch(() => undefined)
+                  return readAlbum(view.id).catch(() => undefined)
                 }),
               )
             }}
