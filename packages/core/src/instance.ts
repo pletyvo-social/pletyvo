@@ -1,13 +1,16 @@
 import { api } from '@pletyvo/api-client/api'
+import { platform } from '@pletyvo/api-client/platform'
 import type { InstanceResponse, VideoLimits } from '@pletyvo/types'
 import { createContext, useContext, useEffect, useState } from 'react'
-import { publicClient, scoped } from './query/client'
+import { publicClient } from './query/client'
 
 /** What this server says about itself before sign-in. */
 export type InstanceInfo = {
   name: string
   /** INSTANCE_DOMAIN: handles are `@name@host`. */
   host: string
+  /** How much of the API the server has; undefined on one from before the phone app. */
+  apiLevel?: number
   /** The admin can close sign-ups for the whole server. */
   registrationOpen: boolean
   /** Set when sign-up and sign-in need an hCaptcha token. */
@@ -32,17 +35,28 @@ export type InstanceInfo = {
 /** Rules saved here since the info was last asked for: that answer may be older. */
 let saved: string[] | null = null
 
-const key = () => scoped(['instance'])
+const key = (server = platform().server()) => [server, 'instance']
 
-async function readInstance(): Promise<InstanceInfo> {
+async function readInstance(server?: string): Promise<InstanceInfo> {
   saved = null
-  const { name, domain, registrationOpen, captcha, push, video, rules } = await api<InstanceResponse>('/instance', { auth: false })
-  return { name, host: domain, registrationOpen, captcha, pushKey: push?.publicKey ?? null, video, rules: saved ?? rules }
+  const { name, domain, apiLevel, registrationOpen, captcha, push, video, rules } = await api<InstanceResponse>('/instance', {
+    auth: false,
+    server,
+  })
+  return { name, host: domain, apiLevel, registrationOpen, captcha, pushKey: push?.publicKey ?? null, video, rules: saved ?? rules }
 }
 
 /** Fetched once per page load; a failure is forgotten, so a retry fetches again. */
 export function loadInstance(): Promise<InstanceInfo> {
-  return publicClient().fetchQuery({ queryKey: key(), queryFn: readInstance, gcTime: Infinity })
+  return publicClient().fetchQuery({ queryKey: key(), queryFn: () => readInstance(), gcTime: Infinity })
+}
+
+/**
+ * What the server at `address` says, asked each time. It is kept for
+ * `loadInstance()`, should the app turn to that server.
+ */
+export function askInstance(address: string): Promise<InstanceInfo> {
+  return publicClient().fetchQuery({ queryKey: key(address), queryFn: () => readInstance(address), gcTime: Infinity, staleTime: 0 })
 }
 
 /** An administrator saved new rules here: pages opened later in this visit show them. */

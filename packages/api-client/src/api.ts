@@ -52,6 +52,11 @@ type Options = {
    * once more after a 401. Off for the sign-in routes themselves.
    */
   auth?: boolean
+  /**
+   * With `auth` off, asks this server and not the app's own (an address as
+   * `Platform.server` has it): before the app turns to it.
+   */
+  server?: string
 }
 
 /**
@@ -60,18 +65,22 @@ type Options = {
  * app's language.
  * Resolves with the JSON body, or undefined for 204; rejects with an `ApiError`.
  */
-export async function api<T>(path: string, { method = 'GET', body, form, auth = true }: Options = {}): Promise<T> {
-  const send = (token: string | null) =>
-    request(path, {
-      method,
-      headers: {
-        ...(token && { Authorization: `Bearer ${token}` }),
-        ...(body !== undefined && { 'Content-Type': 'application/json' }),
+export async function api<T>(path: string, { method = 'GET', body, form, auth = true, server }: Options = {}): Promise<T> {
+  const send = (token: string | null, to?: string) =>
+    request(
+      path,
+      {
+        method,
+        headers: {
+          ...(token && { Authorization: `Bearer ${token}` }),
+          ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        },
+        body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
       },
-      body: form ?? (body === undefined ? undefined : JSON.stringify(body)),
-    })
+      to,
+    )
 
-  if (!auth) return read<T>(await send(null))
+  if (!auth) return read<T>(await send(null, server))
 
   // The sign-in this call is for. After a sign-out and a sign-in here it
   // isn't sent, or sent again: it would go as the account now signed in.
@@ -311,7 +320,7 @@ function unreachable() {
 
 const ignore = () => undefined
 
-const addressOf = (path: string) => `${platform().server()}/api/v1${path}`
+const addressOf = (path: string, server = platform().server()) => `${server}/api/v1${path}`
 
 const commonHeaders = () => ({ Accept: 'application/json', 'Accept-Language': i18n.resolvedLanguage ?? 'en' })
 
@@ -321,9 +330,9 @@ const appHeader = (path: string): Record<string, string> => {
   return signIn && path.startsWith('/auth/app/') ? { 'X-Pletyvo-App': signIn.app } : {}
 }
 
-async function request(path: string, init: { method: string; headers: Record<string, string>; body?: BodyInit }) {
+async function request(path: string, init: { method: string; headers: Record<string, string>; body?: BodyInit }, server?: string) {
   try {
-    return await fetch(addressOf(path), {
+    return await fetch(addressOf(path, server), {
       ...init,
       credentials: credentials(),
       headers: { ...commonHeaders(), ...appHeader(path), ...init.headers },

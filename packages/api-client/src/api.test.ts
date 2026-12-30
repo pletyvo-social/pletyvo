@@ -275,6 +275,25 @@ describe('register', () => {
   })
 })
 
+describe('another server than the app talks to', () => {
+  const asked = async (options: Parameters<typeof api>[1]) => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => json({})())
+    vi.stubGlobal('fetch', fetch)
+    signedIn({ accessToken: tokenFor(OLENA), expiresIn: 900 })
+    await api('/instance', options)
+    const [url, init] = fetch.mock.calls[0]
+    return { url, token: (init.headers as Record<string, string>).Authorization }
+  }
+
+  it('is asked by its address, with no token', async () => {
+    expect(await asked({ auth: false, server: 'https://b.example' })).toEqual({ url: 'https://b.example/api/v1/instance', token: undefined })
+  })
+
+  it('never gets the token of this one', async () => {
+    expect(await asked({ server: 'https://b.example' })).toEqual({ url: '/api/v1/instance', token: `Bearer ${tokenFor(OLENA)}` })
+  })
+})
+
 describe('a blocked account', () => {
   it('carries its block on the error of an ACCOUNT_BLOCKED answer', async () => {
     const block = { until: '2026-12-21T14:00:00.000Z', reason: 'Spam in comments' }
