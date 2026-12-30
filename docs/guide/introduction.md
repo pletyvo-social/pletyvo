@@ -24,6 +24,10 @@ A pnpm monorepo:
 | --- | --- |
 | `apps/frontend` | The web app: React, TypeScript, Vite, React Router, i18next, vite-plugin-pwa |
 | `apps/backend` | The API and the ActivityPub server: NestJS, TypeORM, PostgreSQL, Redis, BullMQ, Fedify |
+| `packages/core` | `@pletyvo/core`, the web app's logic without its pages: the server's data, the app's own state, encrypted messages on the device |
+| `packages/api-client` | `@pletyvo/api-client`, the API's client: requests, the session, uploads, the live stream |
+| `packages/types` | `@pletyvo/types`, what the API sends and takes |
+| `packages/i18n` | `@pletyvo/i18n`, the interface's words in English and Ukrainian |
 | `packages/e2ee` | `@pletyvo/e2ee`, the encryption of private messages, which runs on the device only; the backend uses it in its tests |
 | `docs` | This site (VitePress) |
 | `.github/workflows` | CI for each app, and the deployment of these docs |
@@ -32,7 +36,7 @@ A pnpm monorepo:
 
 **Backend.** NestJS (ESM only), with Nest's first-party packages wherever one exists: `@nestjs/typeorm` with PostgreSQL 18, `@nestjs/authentication` and `@nestjs/authorization`, `@nestjs/config`, `@nestjs/i18n`, `@nestjs/throttler`, `@nestjs/storage` for media, `@nestjs/mail`, `@nestjs/event-emitter`, `@nestjs/schedule`, `@nestjs/bullmq` for Web Push, email and copies of pictures from other servers, `@nestjs/outbox` for what other servers are sent, `@nestjs/terminus` and `@nestjs/swagger`. Input is validated with Zod everywhere. Federation (ActivityPub, WebFinger, NodeInfo) is handled by [Fedify](https://fedify.dev), with its cache and delivery queue in Redis 8. Tests run on Vitest.
 
-**Frontend.** React 19 and Vite, React Router, i18next with typed keys, colours only through CSS variables (`--color-*`), self-hosted Inter and Comfortaa fonts, and vite-plugin-pwa (Workbox) for the manifest and service worker. Unit tests run on Vitest in jsdom.
+**Frontend.** React 19 and Vite, React Router, TanStack Query for the server's data and Zustand for the app's own state ([What the apps share](./architecture#what-the-apps-share)), i18next with typed keys, colours only through CSS variables (`--color-*`), self-hosted Inter and Comfortaa fonts, and vite-plugin-pwa (Workbox) for the manifest and service worker. Unit tests run on Vitest in jsdom.
 
 **Encryption.** Private messages are encrypted and decrypted on the device, never on the server: `packages/e2ee` holds the post-quantum hybrids (ML-KEM-768 with X25519, Ed25519 with ML-DSA-65) and AES-256-GCM, built on [noble](https://paulmillr.com/noble/). Its byte formats are pinned by test vectors. What it protects is in [Encrypted messages](./encrypted-messages.md).
 
@@ -66,7 +70,7 @@ Run each row's commands in its folder.
 | --- | --- |
 | `apps/backend` | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` (needs `pnpm db:up`), and `pnpm openapi` after changing a route |
 | `apps/frontend` | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
-| `packages/e2ee` | `pnpm lint`, `pnpm typecheck`, `pnpm test` (also checks the stored vectors) |
+| Each of `packages` | `pnpm lint`, `pnpm typecheck`, `pnpm test` (`types` has no tests; those of `e2ee` also check the stored vectors) |
 | The repository's root | `pnpm --filter docs docs:build` for these docs (fails on dead links) |
 
 The backend's own rules for contributors and coding agents are in [`apps/backend/AGENTS.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/AGENTS.md). The short version: validation is Zod, the schema changes only through hand-written migrations, ids are UUIDv7, every new environment variable is documented in three places at once, and every API route is described by `@ApiRoute()` so the OpenAPI file and the guards can't disagree.

@@ -10,10 +10,23 @@ the unit tests beside the code (`*.test.ts`, Vitest in jsdom).
 - `src/components/` — shared UI: `Card`, `Button`, `Avatar`, `PostCard`, `Composer`, …
   - A person, group or persona the server sent is drawn with `ActorAvatar`, so each is drawn the same everywhere (a group square, a persona in its accent with a dashed ring, a banned person as the banned picture). Plain `Avatar` is for what isn't such an actor: the user's own profile, a draft, a page's header.
 - `src/lib/heic.ts` — HEIC photos become JPEGs on the device before they are previewed or sent: by the browser where it can (Safari), else by `heic-to` (libheif in WebAssembly), loaded from our server the first time it is needed.
-- `src/lib/e2ee/` — the device's keys for encrypted messages: the root secret in IndexedDB, setup, recovery, other people's keys.
-- `src/lib/messages/` — conversations, threads, files and live events of encrypted messages; `src/pages/messages/` their screens.
+- `src/lib/e2ee/` — where the browser keeps the root secret of encrypted messages (IndexedDB).
+- `src/lib/messages/` — files of encrypted messages in the browser: encrypting them in a worker, converting videos, recording and playing them; also Markdown. `src/pages/messages/` has the screens.
+- `src/platform.ts` — hands the shared packages what they need of the browser (`src/browser.ts`).
 - `src/theme/` — colour themes.
 - `src/i18n/` — finds the person's language and starts i18next; the words are in `packages/i18n`.
+
+## Shared packages
+
+The app's logic is in `packages/`: requests and the session in `api-client`,
+the server's data, the app's own state and encrypted messages in `core`, the
+words in `i18n`, the API's types in `types`. What each holds, and the rules for
+reading data from the server, are in
+[What the apps share](../../docs/guide/architecture.md#what-the-apps-share).
+What needs a page, a canvas or a service worker stays in `src/lib/` here.
+
+The app is built from their source, and `vite.config.ts` gives them its own
+copy of React, TanStack Query, Zustand and i18next.
 
 ## Styles
 
