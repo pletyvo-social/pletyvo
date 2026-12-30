@@ -1,5 +1,6 @@
 import { accountRecordFromJson, fromBase64Url, openRoot, parseRecoveryKey } from '@pletyvo/e2ee'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect } from 'react'
+import { createStore, useStore } from 'zustand'
 import { ApiError } from '../api'
 import { type OwnAccount, ownAccount, putAccount, putRecovery } from '../messages/api'
 import { onSignedOut } from '../session'
@@ -36,13 +37,12 @@ export type E2eeState =
   | { status: 'confirmElsewhere' }
   | { status: 'ready'; device: Device }
 
-let state: E2eeState = { status: 'loading' }
+const store = createStore<E2eeState>()(() => ({ status: 'loading' }))
 /** Which load this is: an answer to an older one, or from before a sign-out, is dropped. */
 let generation = 0
 /** Which sign-in this is: a step begun before a sign-out writes and shows nothing after it. */
 let session = 0
 let started = false
-const listeners = new Set<() => void>()
 /** Lets go of the confirm lock this tab holds, if it holds it. */
 let releaseConfirm: (() => void) | null = null
 
@@ -50,10 +50,11 @@ const ROOT_LOCK = 'pletyvo:e2ee-root'
 const CONFIRM_LOCK = 'pletyvo:e2ee-confirm'
 const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('pletyvo:e2ee')
 
-function set(next: E2eeState) {
-  state = next
-  for (const listener of listeners) listener()
-}
+/** Where messages stand now (`useE2ee()` keeps a component up to date). */
+export const e2eeNow = (): E2eeState => store.getState()
+
+/** Whole, not merged: nothing of the state before stays, a recovery key above all. */
+const set = (next: E2eeState) => store.setState(next, true)
 
 /** The other tabs read the state again: the root, or the record, changed. */
 function tell() {
@@ -61,7 +62,7 @@ function tell() {
 }
 
 tabs?.addEventListener('message', () => {
-  if (started && state.status !== 'confirm') void loadE2ee()
+  if (started && e2eeNow().status !== 'confirm') void loadE2ee()
 })
 
 /** Without Web Locks (an older browser, tests): one at a time in this tab. */
@@ -191,6 +192,7 @@ const changedElsewhere = (error: unknown) => error instanceof ApiError && error.
 
 /** Turns messages on: new keys, and a recovery key to show once. */
 export async function setUpMessages(): Promise<void> {
+  const state = e2eeNow()
   if (state.status !== 'off') return
   const { actor } = state
   const asked = session
@@ -239,6 +241,7 @@ export async function setUpMessages(): Promise<void> {
 
 /** The person typed part of the recovery key back: messages can be used. */
 export async function recoveryKeySaved(): Promise<void> {
+  const state = e2eeNow()
   if (state.status !== 'confirm') return
   const { device } = state
   const asked = session
@@ -255,6 +258,7 @@ export async function recoveryKeySaved(): Promise<void> {
  * or `recovery_key_wrong` (one, but not this account's).
  */
 export async function recoverWith(text: string): Promise<void> {
+  const state = e2eeNow()
   if (state.status !== 'locked') return
   const asked = session
   const recoveryKey = parseRecoveryKey(text)
@@ -281,6 +285,7 @@ export async function recoverWith(text: string): Promise<void> {
 
 /** The same keys under a new recovery key; the old one opens nothing any more. */
 export async function changeRecoveryKey(): Promise<void> {
+  const state = e2eeNow()
   if (state.status !== 'ready') return
   const { device } = state
   const asked = session
@@ -308,6 +313,7 @@ export async function changeRecoveryKey(): Promise<void> {
  * their keys changed.
  */
 export async function startOver(): Promise<void> {
+  const state = e2eeNow()
   if (state.status !== 'ready' && state.status !== 'locked') return
   const actor = state.status === 'ready' ? state.device.actor : state.account.actor
   const asked = session
@@ -346,19 +352,8 @@ export function ownKeysReplaced(): void {
   void loadE2ee()
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-
-export function e2eeNow(): E2eeState {
-  return state
-}
-
 /** Where messages stand as far as it's known: unlike `useE2ee`, doesn't have it read. */
-export const useE2eeNow = (): E2eeState => useSyncExternalStore(subscribe, e2eeNow, e2eeNow)
+export const useE2eeNow = (): E2eeState => useStore(store)
 
 /** Where messages stand on this device; read once, the first time it's asked. */
 export function useE2ee(): E2eeState {
