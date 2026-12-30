@@ -19,13 +19,13 @@ import { ACCENT_TOKEN, type Accent, IMAGE_TYPES, LIMITS, initialOf, useMyProfile
 import {
   createPersona,
   deletePersona,
-  myPersonas,
   type OwnerVisibleTo,
   PERSONA_LIMITS,
   type Persona,
   type PersonaDraft,
   personaName,
   updatePersona,
+  useMyPersonas,
 } from '../lib/personas'
 import { useResource } from '../lib/useResource'
 import { serverOf, type GroupView } from '../lib/views'
@@ -51,9 +51,9 @@ export function PersonasPage() {
   const group = useResource<GroupView>(`/groups/${encodeURIComponent(slug)}`)
   const view = group.loaded.status === 'ready' ? group.loaded.data : null
   const active = view?.membership?.status === 'active'
-  const [mine, setMine] = useState<Persona[] | null>(null)
-  const [loadError, setLoadError] = useState('')
-  const [attempt, setAttempt] = useState(0)
+  const list = useMyPersonas(active ? slug : null)
+  const mine = list.loaded.status === 'ready' ? list.loaded.data : null
+  const loadError = list.loaded.status === 'failed' ? errorText(list.loaded.error) : ''
 
   const [editing, setEditing] = useState<Persona | null>(null)
   const [name, setName] = useState('')
@@ -71,18 +71,6 @@ export function PersonasPage() {
   const [withPosts, setWithPosts] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const formId = useId()
-
-  useEffect(() => {
-    if (!active) return
-    let live = true
-    myPersonas(slug).then(
-      (found) => live && setMine(found),
-      (failure: unknown) => live && setLoadError(errorText(failure)),
-    )
-    return () => {
-      live = false
-    }
-  }, [slug, active, attempt])
 
   // `?edit=<name>` from a persona's page opens that one, once the list is in.
   const asked = params.get('edit')
@@ -176,7 +164,7 @@ export function PersonasPage() {
         if (uploaded) change.avatarMediaId = uploaded
         else if (!picture.url && editing.actor.avatar) change.avatarMediaId = null
         const updated = Object.keys(change).length > 0 ? await updatePersona(personaName(editing), change) : editing
-        setMine((list) => (list ?? []).map((p) => (p.actor.id === updated.actor.id ? updated : p)))
+        list.edit((all) => all.map((p) => (p.actor.id === updated.actor.id ? updated : p)))
         setEditing(updated)
         setPicture({ file: null, url: updated.actor.avatar?.url ?? null })
         setSaved(t('persona.updated'))
@@ -188,7 +176,7 @@ export function PersonasPage() {
           accent,
           ownerVisibleTo,
         })
-        setMine((list) => [...(list ?? []), made])
+        list.edit((all) => [...all, made])
         startNew()
         setSaved(t('persona.created', { name: made.actor.displayName }))
       }
@@ -205,7 +193,7 @@ export function PersonasPage() {
     setBusy(true)
     try {
       await deletePersona(personaName(persona), withPosts)
-      setMine((list) => (list ?? []).filter((p) => p.actor.id !== persona.actor.id))
+      list.edit((all) => all.filter((p) => p.actor.id !== persona.actor.id))
       if (editing?.actor.id === persona.actor.id) startNew()
     } catch (failure) {
       setError(errorText(failure))
@@ -422,14 +410,7 @@ export function PersonasPage() {
           <Card>
             <CardTitle>{t('persona.mine')}</CardTitle>
             {mine === null ? (
-              <LoadState
-                failed={!!loadError}
-                message={loadError || undefined}
-                onRetry={() => {
-                  setLoadError('')
-                  setAttempt((n) => n + 1)
-                }}
-              />
+              <LoadState failed={!!loadError} message={loadError || undefined} onRetry={list.restart} />
             ) : (
               <ul className={styles.list}>
                 {live.map((persona) => {

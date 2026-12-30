@@ -1,13 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useMemo, useState } from 'react'
 import { useMyProfile } from './myProfile'
 import {
   identitiesOf,
   type Identity,
-  myPersonas,
   type Persona,
   rememberedIdentity,
   rememberedKey,
   rememberIdentity,
+  useMyPersonas,
 } from './personas'
 import type { GroupView } from './views'
 
@@ -30,6 +30,8 @@ export type LoadedGroupIdentities = GroupIdentities & {
   retry: () => void
 }
 
+const NONE: Persona[] = []
+
 /**
  * The user, their personas there and, for a moderator, the group: for an
  * active member of `group` (none loaded yet: the user alone). The choice is
@@ -37,26 +39,11 @@ export type LoadedGroupIdentities = GroupIdentities & {
  */
 export function useGroupIdentities(slug: string, group: GroupView | null): LoadedGroupIdentities {
   const { profile } = useMyProfile()
-  const [attempt, setAttempt] = useState(0)
-  const request = `${slug}#${attempt}`
-  const [loaded, setLoaded] = useState<{ request: string; personas: Persona[] | null } | null>(null)
   const [key, setKey] = useState<string | null>(null)
   const active = group?.membership?.status === 'active'
 
-  useEffect(() => {
-    if (!active) return
-    let live = true
-    myPersonas(slug).then(
-      (personas) => live && setLoaded({ request, personas }),
-      () => live && setLoaded({ request, personas: null }),
-    )
-    return () => {
-      live = false
-    }
-  }, [slug, active, request])
-
-  const answer = loaded?.request === request ? loaded : null
-  const personas = useMemo(() => answer?.personas ?? [], [answer])
+  const { loaded, restart } = useMyPersonas(active ? slug : null)
+  const personas = loaded.status === 'ready' ? loaded.data : NONE
 
   const identities = useMemo(() => {
     const me: Identity['actor'] = {
@@ -84,14 +71,13 @@ export function useGroupIdentities(slug: string, group: GroupView | null): Loade
   // Remembered, and not among those known without the personas (the user, the group).
   const remembered = key ?? rememberedKey(slug)
   const unknown = !!remembered && !identities.some((identity) => identity.key === remembered)
-  const unread = !!active && !answer?.personas
   return {
     identities,
     chosen,
     choose,
-    waiting: unread && unknown,
-    failed: answer !== null && answer.personas === null,
-    retry: () => setAttempt((n) => n + 1),
+    waiting: active && loaded.status !== 'ready' && unknown,
+    failed: loaded.status === 'failed',
+    retry: restart,
   }
 }
 

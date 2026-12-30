@@ -70,6 +70,18 @@ describe('useGroupIdentities', () => {
     expect(server.asked).toHaveLength(2)
   })
 
+  it('doesn’t wait for a profile that can’t be: of someone who left, or one deleted since', async () => {
+    rememberIdentity('rowers', 'p1')
+    show('rowers', null)
+    expect(ids.waiting).toBe(false)
+    show('rowers', group('rowers', null))
+    expect(ids).toMatchObject({ waiting: false, chosen: { key: 'me' } })
+
+    show('rowers', group('rowers'))
+    await server.answer(mine('rowers'), personas('p2'))
+    expect(ids).toMatchObject({ waiting: false, chosen: { key: 'me' } })
+  })
+
   it('shows nobody of one group in another, whichever answers last', async () => {
     show('rowers', group('rowers'))
     show('singers', group('singers'))

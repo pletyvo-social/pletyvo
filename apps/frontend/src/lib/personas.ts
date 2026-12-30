@@ -1,5 +1,6 @@
 import { api } from './api'
 import type { Accent } from './myProfile'
+import { useRead } from './query/useRead'
 import type { ActorSummary, GroupView, WrittenBy } from './views'
 
 /*
@@ -41,10 +42,12 @@ export function personaName({ actor, group }: Pick<Persona, 'actor' | 'group'>):
   return (group.slug.includes('@') ? actor.handle : actor.username) ?? ''
 }
 
-/** The user's live personas in a group; 403 `NOT_A_MEMBER` for anyone else. */
-export async function myPersonas(slug: string): Promise<Persona[]> {
-  return (await api<{ items: Persona[] }>(`/groups/${encodeURIComponent(slug)}/personas/mine`)).items
-}
+/** The user's live personas in the group `slug`; null reads nothing. 403 `NOT_A_MEMBER` for anyone who isn't in it. */
+export const useMyPersonas = (slug: string | null) =>
+  useRead(slug === null ? null : ['my personas', slug], async () => {
+    const { items } = await api<{ items: Persona[] }>(`/groups/${encodeURIComponent(slug!)}/personas/mine`)
+    return items
+  })
 
 /** 403 `PERSONAS_OFF` when the group turned them off, 409 `PERSONA_LIMIT` past three. */
 export function createPersona(slug: string, draft: PersonaDraft): Promise<Persona> {
