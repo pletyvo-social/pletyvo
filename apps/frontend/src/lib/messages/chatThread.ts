@@ -1,5 +1,6 @@
 import type { MessagePayload } from '@pletyvo/e2ee'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect } from 'react'
+import { createStore, type StoreApi, useStore } from 'zustand'
 import { ApiError } from '../api'
 import { holdUpdates } from '../appUpdate'
 import type { Readout, ShownReaction } from '../e2ee/device'
@@ -76,8 +77,10 @@ type Sent<R> = { row: R; payload: MessagePayload }
  */
 export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { keys: ReadonlyMap<string, unknown> }, X extends object> {
   readonly id: string
-  protected state: ChatState<C, R> & X
-  protected readonly listeners = new Set<() => void>()
+  /** What the chat shows, for `useThread`. Only the thread changes it (`set`). */
+  readonly store: StoreApi<ChatState<C, R> & X>
+  /** How many places show the chat now. */
+  protected places = 0
   protected readonly rows = new Map<string, R>()
   protected readonly readouts = new Map<string, Readout>()
   protected readonly outgoing = new Map<string, Outgoing>()
@@ -128,7 +131,7 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
 
   constructor(id: string, extra: X) {
     this.id = id
-    this.state = { conversation: null, status: 'loading', error: null, messages: [], hasOlder: false, olderStatus: 'idle', refreshing: false, ...extra }
+    this.store = createStore<ChatState<C, R> & X>()(() => ({ conversation: null, status: 'loading', error: null, messages: [], hasOlder: false, olderStatus: 'idle', refreshing: false, ...extra }))
   }
 
   // What each kind of chat does its own way
@@ -179,18 +182,23 @@ export abstract class ChatThread<C extends Chat, R extends ChatRow, K extends { 
   /** A `group_chat` or `chat_accepted` event: the chat itself is not as it was. */
   abstract chatChanged(shown: boolean): void
 
-  snapshot = (): ChatState<C, R> & X => this.state
+  snapshot = (): ChatState<C, R> & X => this.store.getState()
 
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener)
-    return () => {
-      this.listeners.delete(listener)
-    }
+  protected get state(): ChatState<C, R> & X {
+    return this.store.getState()
   }
 
   protected set(change: Partial<ChatState<C, R> & X>) {
-    this.state = { ...this.state, ...change }
-    for (const listener of this.listeners) listener()
+    this.store.setState(change)
+  }
+
+  /** Something shows the chat, which is read for it, until what this returns is called. */
+  show(): () => void {
+    this.places++
+    void this.open()
+    return () => {
+      this.places--
+    }
   }
 
   /**
@@ -803,23 +811,24 @@ const KEY_RETRY_MS = 30_000
 
 /** The thread's state, kept live while shown: read on open, polled for a person elsewhere. */
 export function useThread<S extends ChatState<unknown, ChatRow>>(
-  thread: Pick<AnyThread, 'subscribe' | 'open' | 'loadNewer' | 'keysCame'> & { snapshot: () => S },
+  thread: Pick<AnyThread, 'show' | 'loadNewer' | 'keysCame'> & { store: Pick<StoreApi<S>, 'getState' | 'getInitialState' | 'subscribe'> },
   remote: boolean,
 ): S {
-  const state = useSyncExternalStore(thread.subscribe, thread.snapshot, thread.snapshot)
+  const state = useStore(thread.store, (now) => now)
   useEffect(() => {
-    void thread.open()
+    const leave = thread.show()
     const visible = () => document.visibilityState === 'visible'
     // Their server holds what it couldn't deliver for a while: asking is what brings it.
     const poll = remote ? setInterval(() => visible() && void thread.loadNewer(), REMOTE_POLL_MS) : undefined
     const keys = setInterval(() => {
-      if (visible() && thread.snapshot().messages.some((m) => m.kind === 'row' && m.readout.status === 'waiting')) void thread.keysCame()
+      if (visible() && thread.store.getState().messages.some((m) => m.kind === 'row' && m.readout.status === 'waiting')) void thread.keysCame()
     }, KEY_RETRY_MS)
     const onVisible = () => {
       if (visible()) void thread.loadNewer()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
+      leave()
       clearInterval(poll)
       clearInterval(keys)
       document.removeEventListener('visibilitychange', onVisible)

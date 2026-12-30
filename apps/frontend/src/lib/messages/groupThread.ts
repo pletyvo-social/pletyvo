@@ -197,7 +197,7 @@ export class GroupThread extends ChatThread<GroupChat, GroupMessageRow, GroupKey
   chatChanged(shown: boolean): void {
     // One not on screen is read whole when it is opened. An invitation is
     // on screen too, though nothing in it counts as `shown`.
-    if ((!shown && this.listeners.size === 0) || this.again) return
+    if ((!shown && this.places === 0) || this.again) return
     if (!this.reading) return void this.open()
     this.again = true
     void this.open().finally(() => {
