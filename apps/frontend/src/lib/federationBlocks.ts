@@ -1,13 +1,5 @@
+import type { BlockedDomain } from '@pletyvo/types'
 import { api } from './api'
-
-/** A rule of `GET /admin/federation/blocks`: a domain and every address under it, or an IP address. */
-export type BlockedDomain = {
-  /** As stored: lower case, Unicode names as punycode (`xn--p1ai`). */
-  domain: string
-  /** As people read it (`рф`). */
-  unicodeDomain: string
-  createdAt: string
-}
 
 /** The rules, in order of their domain (a page at a time: `usePaged`). */
 export const BLOCKED_DOMAINS_PATH = '/admin/federation/blocks'

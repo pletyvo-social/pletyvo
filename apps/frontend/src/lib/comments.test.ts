@@ -1,5 +1,6 @@
+import type { Comment } from '@pletyvo/types'
 import { describe, expect, it } from 'vitest'
-import { type Comment, mergeComments } from './comments'
+import { mergeComments } from './comments'
 
 const c = (id: string) => ({ id }) as Comment
 

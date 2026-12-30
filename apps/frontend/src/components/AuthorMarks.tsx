@@ -1,5 +1,6 @@
+import type { ActorSummary, WrittenBy } from '@pletyvo/types'
 import { useTranslation } from 'react-i18next'
-import { type ActorSummary, type WrittenBy, actorName, isDeletedPersona, signedName } from '../lib/views'
+import { actorName, isDeletedPersona, signedName } from '../lib/views'
 import { ActorLink } from './ActorLink'
 import { Icon } from './Icon'
 import styles from './AuthorMarks.module.css'

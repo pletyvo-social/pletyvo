@@ -1,7 +1,7 @@
+import type { ActorSummary, NotificationView } from '@pletyvo/types'
 import { describe, expect, it } from 'vitest'
 import i18n from '../i18n'
 import { badgeText, notificationMessage, notificationPath, SETTING_GROUPS, typesOf, withMuted } from './notifications'
-import type { ActorSummary, NotificationView } from './views'
 
 const actor = (username: string, displayName: string | null, type: 'person' | 'group' = 'person'): ActorSummary => ({
   id: `${username}-id`,

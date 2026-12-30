@@ -1,3 +1,4 @@
+import type { GroupView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,7 +7,6 @@ import { type LoadedGroupIdentities, useGroupIdentities } from './groupIdentitie
 import { MyProfileContext, type MyProfileStore } from './myProfile'
 import { rememberIdentity } from './personas'
 import { clearSession } from './session'
-import type { GroupView } from './views'
 
 let server: AskedServer
 vi.mock('./api', async (original) => ({

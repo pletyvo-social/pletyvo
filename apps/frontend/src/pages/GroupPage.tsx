@@ -1,3 +1,4 @@
+import type { GroupView, MemberView, Page } from '@pletyvo/types'
 import { PackList } from './StickersPage'
 import { useState } from 'react'
 import { IdentityProvider } from '../components/IdentityProvider'
@@ -28,7 +29,7 @@ import { publishPost } from '../lib/posts'
 import { usePosts } from '../lib/usePosts'
 import { useResource } from '../lib/useResource'
 import { useMyProfile } from '../lib/myProfile'
-import { actorName, avatarColorOf, serverOf, type GroupView, type MemberView, type Page } from '../lib/views'
+import { actorName, avatarColorOf, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './GroupPage.module.css'
 

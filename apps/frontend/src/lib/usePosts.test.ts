@@ -1,8 +1,8 @@
+import type { Post } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { askedServer, type AskedServer } from '../test/askedServer'
-import type { Post } from './posts'
 import { type PostStream, usePosts, withNewPost, withPinChange } from './usePosts'
 
 let server: AskedServer

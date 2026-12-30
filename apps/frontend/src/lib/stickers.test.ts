@@ -1,5 +1,6 @@
+import type { Pack } from '@pletyvo/types'
 import { describe, it, expect } from 'vitest'
-import { move, recentStickers, stickerImage, type Pack } from './stickers'
+import { move, recentStickers, stickerImage } from './stickers'
 const id = '0193c1a0-1111-7000-8000-000000000001'
 describe('sticker picker', () => {
   it('keeps the device order but drops stickers no longer in the picker', () => {

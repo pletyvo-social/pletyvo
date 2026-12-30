@@ -1,16 +1,10 @@
+import type { ProfileView, ProfileVisibility, WallPolicy } from '@pletyvo/types'
 import { useCallback, useMemo, type ReactNode } from 'react'
 import { LoadState } from '../components/LoadState'
 import { api, errorText } from './api'
 import { uploadImage as upload } from './media'
-import {
-  MyProfileContext,
-  type MyProfile,
-  type PictureFiles,
-  type ProfileVisibility,
-  type WallPolicy,
-} from './myProfile'
+import { MyProfileContext, type MyProfile, type PictureFiles } from './myProfile'
 import { useRead } from './query/useRead'
-import type { ProfileView } from './views'
 
 /** `GET /api/v1/profiles/me/settings`, the parts the editor changes. */
 type SettingsView = { profileVisibility: ProfileVisibility; wallPolicy: WallPolicy }

@@ -1,5 +1,6 @@
+import type { UnreadMessages } from '@pletyvo/types'
 import { type Shared, sharedRead } from '../query/sharedRead'
-import { type UnreadMessages, unreadMessages } from './api'
+import { unreadMessages } from './api'
 import { onMessageEvent } from './events'
 
 /*

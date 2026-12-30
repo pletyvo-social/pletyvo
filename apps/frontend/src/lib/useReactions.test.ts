@@ -1,8 +1,9 @@
+import type { ReactionCount } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tokenFor } from '../test/session'
-import { applyReaction, type ReactionCount } from './reactions'
+import { applyReaction } from './reactions'
 import { clearSession, signedIn } from './session'
 import { useReactions } from './useReactions'
 

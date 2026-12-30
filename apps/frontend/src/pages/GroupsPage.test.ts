@@ -1,3 +1,4 @@
+import type { GroupSummary, Membership } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
@@ -6,7 +7,6 @@ import i18n from '../i18n'
 import { api, ApiError } from '../lib/api'
 import { joinGroup, leaveGroup } from '../lib/groups'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
-import type { GroupSummary, Membership } from '../lib/views'
 import { GroupsPage } from './GroupsPage'
 
 vi.mock('../lib/api', async (original) => ({

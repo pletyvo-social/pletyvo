@@ -1,7 +1,7 @@
+import type { ReactionCount } from '@pletyvo/types'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { QUICK_REACTIONS } from '../lib/emoji'
-import type { ReactionCount } from '../lib/reactions'
 import { EmojiGrid } from './EmojiGrid'
 import { Icon } from './Icon'
 import styles from './Reactions.module.css'

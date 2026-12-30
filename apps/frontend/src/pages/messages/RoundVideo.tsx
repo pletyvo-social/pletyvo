@@ -1,8 +1,8 @@
+import type { MessageAttachment } from '@pletyvo/types'
 import { type ReactNode, type Ref, type RefObject, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/Icon'
-import type { MessageAttachment } from '../../lib/messages/api'
 import type { FileRef, VideoInfo } from '../../lib/messages/files'
 import {
   addRound,
@@ -378,4 +378,3 @@ export function RoundPreview({ file, part }: { file: File; part: number | null }
     </div>
   )
 }
-

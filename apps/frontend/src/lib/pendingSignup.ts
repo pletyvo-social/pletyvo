@@ -1,16 +1,4 @@
-/**
- * A sign-up waiting for the code emailed to its address, as
- * `POST /auth/register` answers it (202) when the server requires email
- * confirmation, and `POST /auth/register/resend` too. Dates are ISO
- * strings, by the server's clock.
- */
-export type PendingSignupAnswer = {
-  signupId: string
-  email: string
-  codeExpiresAt: string
-  resendAvailableAt: string
-  resendInSeconds: number
-}
+import type { PendingSignupAnswer } from '@pletyvo/types'
 
 /**
  * The answer, plus when a resend opens by this device's clock (epoch ms):

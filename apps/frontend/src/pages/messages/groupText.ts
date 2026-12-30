@@ -1,8 +1,8 @@
 import type { GroupProfile } from '@pletyvo/e2ee'
+import type { ActorSummary, GroupChat, GroupEvent } from '@pletyvo/types'
 import type { TFunction } from 'i18next'
-import type { GroupChat, GroupEvent } from '../../lib/messages/groupApi'
 import type { Preview } from '../../lib/messages/previews'
-import { type ActorSummary, actorName } from '../../lib/views'
+import { actorName } from '../../lib/views'
 import { payloadLine, unreadLine } from './payloadLine'
 
 const nameOf = (actor: ActorSummary | null) => (actor ? actorName(actor) : '?')

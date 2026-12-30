@@ -1,13 +1,8 @@
+import type { MutableType, NotificationSettings } from '@pletyvo/types'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { errorText } from '../lib/api'
-import {
-  type MutableType,
-  type NotificationSettings,
-  SETTING_GROUPS,
-  updateNotificationSettings,
-  withMuted,
-} from '../lib/notifications'
+import { SETTING_GROUPS, updateNotificationSettings, withMuted } from '../lib/notifications'
 import { useResource } from '../lib/useResource'
 import { Card, CardTitle } from './Card'
 import { LoadState } from './LoadState'

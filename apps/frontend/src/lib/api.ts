@@ -1,9 +1,7 @@
+import type { AccessToken, AccountBlock, FieldIssue, PendingSignupAnswer } from '@pletyvo/types'
 import i18n from '../i18n'
-import { received, type PendingSignup, type PendingSignupAnswer } from './pendingSignup'
-import { accessToken, clearSession, refreshed, sessionGeneration, signedIn, switchedAccount, type AccessToken } from './session'
-
-/** One field's problem in a 400 VALIDATION_FAILED, already translated. */
-export type FieldIssue = { path: string; message: string }
+import { received, type PendingSignup } from './pendingSignup'
+import { accessToken, clearSession, refreshed, sessionGeneration, signedIn, switchedAccount } from './session'
 
 /**
  * A failed API call. `code` is the backend's stable `errorCode`
@@ -12,9 +10,6 @@ export type FieldIssue = { path: string; message: string }
  * another account signed in in another tab (see `refreshSession`);
  * `message` is for people, in the app's language.
  */
-/** `ACCOUNT_BLOCKED`: until when an administrator blocked the account, and why. */
-export type AccountBlock = { until: string; reason: string }
-
 export class ApiError extends Error {
   readonly status: number
   readonly code: string

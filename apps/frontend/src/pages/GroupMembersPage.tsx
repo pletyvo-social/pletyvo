@@ -1,3 +1,4 @@
+import type { GroupView, MemberView } from '@pletyvo/types'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { ActorLink } from '../components/ActorLink'
@@ -10,7 +11,7 @@ import { VerifiedBadge } from '../components/VerifiedBadge'
 import { ApiError, errorText } from '../lib/api'
 import { useListAt } from '../lib/query/useList'
 import { useResource } from '../lib/useResource'
-import { actorName, serverOf, type GroupView, type MemberView } from '../lib/views'
+import { actorName, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './GroupMembersPage.module.css'
 

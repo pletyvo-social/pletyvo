@@ -1,5 +1,6 @@
+import type { Comment } from '@pletyvo/types'
 import { useMemo, useState } from 'react'
-import { type Comment, fetchComments, mergeComments } from './comments'
+import { fetchComments, mergeComments } from './comments'
 import { useList } from './query/useList'
 
 /** Comments shown when the list opens; older ones come a page at a time. */

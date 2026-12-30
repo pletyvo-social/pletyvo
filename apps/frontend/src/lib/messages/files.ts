@@ -11,8 +11,9 @@ import {
   MAX_FILE_BYTES,
   toBase64Url,
 } from '@pletyvo/e2ee'
+import type { MessageAttachment } from '@pletyvo/types'
 import { upload } from '../api'
-import { attachmentLink, type MessageAttachment } from './api'
+import { attachmentLink } from './api'
 
 /*
  * Files of encrypted messages. A file is encrypted on the device under a

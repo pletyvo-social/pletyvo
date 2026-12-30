@@ -1,8 +1,8 @@
+import type { Friendship } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
-import type { Friendship } from '../lib/views'
 import { FriendButton } from './FriendButton'
 
 // React's act() outside a test renderer.

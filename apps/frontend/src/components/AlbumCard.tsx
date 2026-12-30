@@ -1,5 +1,5 @@
+import type { Image } from '@pletyvo/types'
 import { Link } from 'react-router'
-import type { Image } from '../lib/views'
 import { Icon } from './Icon'
 import styles from './AlbumCard.module.css'
 

@@ -1,6 +1,6 @@
 import type { AttachmentRef } from '@pletyvo/e2ee'
+import type { MessageAttachment } from '@pletyvo/types'
 import { onSignedOut } from '../session'
-import type { MessageAttachment } from './api'
 import { downloadAttachment, shownType } from './files'
 
 /*

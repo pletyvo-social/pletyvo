@@ -1,8 +1,16 @@
 import type { AccountRecordJson, GroupInviteJson } from '@pletyvo/e2ee'
+import type {
+  ActorSummary,
+  GroupChat,
+  GroupEvent,
+  GroupKeyBody,
+  GroupMessagePage,
+  GroupMessageRow,
+  GroupReactionList,
+  MessageReactionView,
+  TrustMarkJson,
+} from '@pletyvo/types'
 import { ApiError } from '../api'
-import type { MessageReactionView, TrustMarkJson } from '../messages/api'
-import type { GroupChat, GroupEvent, GroupKeyBody, GroupMessagePage, GroupMessageRow, GroupReactionList } from '../messages/groupApi'
-import type { ActorSummary } from '../views'
 import { Device, type DeviceServer, newAccount } from './device'
 import { GroupDevice, type GroupServer } from './groupDevice'
 

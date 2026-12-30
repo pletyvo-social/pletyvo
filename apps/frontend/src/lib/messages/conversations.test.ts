@@ -1,7 +1,8 @@
+import type { Conversation } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type Conversation, listConversations } from './api'
+import { listConversations } from './api'
 import { type ConversationList, readShown, useConversations } from './conversations'
 import { emitMessageEvent, type MessageEvent } from './events'
 

@@ -1,5 +1,6 @@
+import type { ReactionCount } from '@pletyvo/types'
 import { useRef, useState } from 'react'
-import { applyReaction, type ReactionCount, setReaction } from './reactions'
+import { applyReaction, setReaction } from './reactions'
 
 const mineOf = (items: ReactionCount[]) => items.find((item) => item.mine)?.emoji ?? null
 

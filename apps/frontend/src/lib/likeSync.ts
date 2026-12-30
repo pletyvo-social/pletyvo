@@ -1,4 +1,4 @@
-import type { Likes } from './posts'
+import type { Likes } from '@pletyvo/types'
 
 /**
  * The like of one post or comment, kept in step with the server. The screen

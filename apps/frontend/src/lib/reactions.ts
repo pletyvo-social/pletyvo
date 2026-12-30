@@ -1,14 +1,5 @@
+import type { ReactionCount, Reactions, ReactorPage } from '@pletyvo/types'
 import { api } from './api'
-import type { ActorSummary } from './views'
-
-/** One emoji people reacted with, how many, and whether one of them is the viewer. */
-export type ReactionCount = { emoji: string; count: number; mine: boolean }
-
-/** `partial`: the comment's server, which counts them, didn't answer, so `items` lacks other servers' people. */
-export type Reactions = { items: ReactionCount[]; partial?: boolean }
-
-/** Who reacted to a comment and with what, a page, the newest first. */
-export type ReactorPage = { items: { actor: ActorSummary; emoji: string }[]; nextCursor: string | null }
 
 /**
  * The reactions once the viewer's is `emoji` (null: taken back): one more

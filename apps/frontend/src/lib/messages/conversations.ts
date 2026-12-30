@@ -1,6 +1,6 @@
+import type { Conversation, Page } from '@pletyvo/types'
 import { useList } from '../query/useList'
-import type { Page } from '../views'
-import { type Conversation, listConversations } from './api'
+import { listConversations } from './api'
 import { useRefreshOnEvents } from './useRefreshOnEvents'
 
 /*

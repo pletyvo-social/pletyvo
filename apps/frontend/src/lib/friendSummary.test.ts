@@ -1,10 +1,10 @@
+import type { FriendSummary } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { askedServer, type AskedServer } from '../test/askedServer'
 import { refreshFriendSummary, useFriendSummary } from './friends'
 import { clearSession } from './session'
-import type { FriendSummary } from './views'
 
 let server: AskedServer
 vi.mock('./api', async (original) => ({

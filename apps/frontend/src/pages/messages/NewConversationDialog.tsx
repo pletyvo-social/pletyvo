@@ -1,3 +1,4 @@
+import type { FriendView } from '@pletyvo/types'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -9,7 +10,7 @@ import { recipientOf } from '../../lib/messages/format'
 import { useMyProfile } from '../../lib/myProfile'
 import { usePaged } from '../../lib/usePaged'
 import { useSettled } from '../../lib/useSettled'
-import { actorName, type FriendView, serverOf } from '../../lib/views'
+import { actorName, serverOf } from '../../lib/views'
 import { isNotFederated, messagingErrorText } from './errors'
 import styles from './Messages.module.css'
 

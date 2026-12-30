@@ -1,9 +1,9 @@
+import type { ActorSummary, FriendView, Page, PersonResult } from '@pletyvo/types'
 import { useState } from 'react'
 import { api } from '../api'
 import { useRead } from '../query/useRead'
-import { type PersonResult, searchPaths } from '../search'
+import { searchPaths } from '../search'
 import { useSettled } from '../useSettled'
-import type { ActorSummary, FriendView, Page } from '../views'
 
 /** Wait this long after the last keystroke before looking people up; longer before asking another server. */
 const SEARCH_DELAY = 300

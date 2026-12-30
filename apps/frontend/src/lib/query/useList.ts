@@ -1,6 +1,6 @@
+import type { Page } from '@pletyvo/types'
 import { useId } from 'react'
 import { api } from '../api'
-import type { Page } from '../views'
 import { type Loaded, useRead } from './useRead'
 
 /** A list as far as it was read. */

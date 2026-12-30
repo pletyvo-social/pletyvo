@@ -1,3 +1,4 @@
+import type { MemberView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, type NavigateFunction, Route, Routes, useNavigate } from 'react-router'
@@ -5,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { ApiError } from '../lib/api'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
-import type { MemberView } from '../lib/views'
 import { askedServer, type AskedServer } from '../test/askedServer'
 import { GroupMembersPage } from './GroupMembersPage'
 

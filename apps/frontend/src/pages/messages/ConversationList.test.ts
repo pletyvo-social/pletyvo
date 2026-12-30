@@ -1,10 +1,10 @@
+import type { Conversation } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import type { Device } from '../../lib/e2ee/device'
-import type { Conversation } from '../../lib/messages/api'
 import { MyProfileContext, type MyProfile, type MyProfileStore } from '../../lib/myProfile'
 import { ConversationList } from './ConversationList'
 

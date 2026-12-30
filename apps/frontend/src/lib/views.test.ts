@@ -1,6 +1,7 @@
+import type { ActorSummary } from '@pletyvo/types'
 import { beforeEach, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
-import { actorName, actorPath, groupPath, personPath, signedName, type ActorSummary } from './views'
+import { actorName, actorPath, groupPath, personPath, signedName } from './views'
 
 const torvald: ActorSummary = {
   id: 'p9',

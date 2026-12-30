@@ -1,7 +1,7 @@
+import type { Image } from '@pletyvo/types'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatDuration } from '../lib/time'
-import type { Image } from '../lib/views'
 import { Icon } from './Icon'
 import styles from './VideoTile.module.scss'
 

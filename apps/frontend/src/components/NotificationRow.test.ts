@@ -1,9 +1,9 @@
+import type { ActorSummary, NotificationView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import type { ActorSummary, NotificationView } from '../lib/views'
 import { NotificationRow } from './NotificationRow'
 
 declare global {

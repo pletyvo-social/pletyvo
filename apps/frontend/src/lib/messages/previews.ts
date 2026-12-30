@@ -1,12 +1,12 @@
+import type { ActorSummary, Conversation, GroupChat, GroupEvent } from '@pletyvo/types'
 import { createStore, useStore } from 'zustand'
 import type { Device, Readout } from '../e2ee/device'
 import type { GroupDevice } from '../e2ee/groupDevice'
 import { onSignedOut, sessionGeneration } from '../session'
-import type { ActorSummary } from '../views'
-import { type Conversation, messagesOf } from './api'
+import { messagesOf } from './api'
 import type { ChatRow } from './chatThread'
 import { onMessageEvent } from './events'
-import { type GroupChat, type GroupEvent, groupMessagesOf } from './groupApi'
+import { groupMessagesOf } from './groupApi'
 
 /*
  * The line under each conversation in the list: its newest message as this

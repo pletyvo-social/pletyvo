@@ -1,6 +1,6 @@
+import type { ActorSummary, GroupView, Persona } from '@pletyvo/types'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { identitiesOf, rememberIdentity, rememberedIdentity, type Persona } from './personas'
-import type { ActorSummary, GroupView } from './views'
+import { identitiesOf, rememberIdentity, rememberedIdentity } from './personas'
 
 const actor = (id: string, type: ActorSummary['type'] = 'person'): ActorSummary => ({
   id,

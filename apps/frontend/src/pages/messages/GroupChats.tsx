@@ -1,3 +1,4 @@
+import type { GroupChat } from '@pletyvo/types'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -5,7 +6,6 @@ import { Icon } from '../../components/Icon'
 import { LoadState } from '../../components/LoadState'
 import type { Device } from '../../lib/e2ee/device'
 import { groupDeviceOf } from '../../lib/e2ee/groupDevice'
-import type { GroupChat } from '../../lib/messages/groupApi'
 import { useGroupList } from '../../lib/messages/groupList'
 import type { GroupThreadState } from '../../lib/messages/groupThread'
 import { usePreviews, wantGroupPreview } from '../../lib/messages/previews'
@@ -141,4 +141,3 @@ function GroupRow({
     </Link>
   )
 }
-

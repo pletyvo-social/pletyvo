@@ -1,9 +1,10 @@
+import type { Conversation, MessageRow } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import type { Device, Readout } from '../e2ee/device'
 import { clearSession } from '../session'
-import { type Conversation, type MessageRow, messagesOf } from './api'
+import { messagesOf } from './api'
 import { emitMessageEvent } from './events'
 import { dropPreview, previewsNow, setPreview, usePreviews, wantPreview } from './previews'
 

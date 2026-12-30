@@ -1,3 +1,4 @@
+import type { NotificationView, Page } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,7 +18,6 @@ import {
   withShown,
 } from './notifications'
 import { clearSession } from './session'
-import type { NotificationView, Page } from './views'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 vi.mock('./api', () => ({ api: vi.fn() }))

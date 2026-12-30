@@ -1,7 +1,6 @@
+import type { ActorSummary, GroupView, OwnerVisibleTo, Persona, PersonaDraft } from '@pletyvo/types'
 import { api } from './api'
-import type { Accent } from './myProfile'
 import { useRead } from './query/useRead'
-import type { ActorSummary, GroupView, WrittenBy } from './views'
 
 /*
  * Personas (group profiles): someone's profile in one group, to write there
@@ -10,32 +9,6 @@ import type { ActorSummary, GroupView, WrittenBy } from './views'
 
 /** Same as the backend's limits (persona-options.ts). */
 export const PERSONA_LIMITS = { perGroup: 3, name: 50, bio: 500 } as const
-
-export type OwnerVisibleTo = 'members' | 'moderators'
-
-/** `Persona`: a persona's card, as the viewer sees it. */
-export type Persona = {
-  actor: ActorSummary
-  bio: string | null
-  accent: Accent
-  group: { slug: string; handle: string; name: string }
-  createdAt: string
-  deleted: boolean
-  /** Who plays it, when the viewer may know. */
-  writtenBy: WrittenBy | null
-  /** The owner's choice; null for anyone else. */
-  ownerVisibleTo: OwnerVisibleTo | null
-  permissions: { edit: boolean }
-}
-
-/** What a new persona takes, or a change of one. */
-export type PersonaDraft = {
-  name: string
-  bio: string | null
-  avatarMediaId: string | null
-  accent: Accent
-  ownerVisibleTo: OwnerVisibleTo
-}
 
 /** The name its routes and page take: its full address, in a group of another server. */
 export function personaName({ actor, group }: Pick<Persona, 'actor' | 'group'>): string {

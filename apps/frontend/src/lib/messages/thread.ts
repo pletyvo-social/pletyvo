@@ -1,4 +1,5 @@
 import type { AccountRecord } from '@pletyvo/e2ee'
+import type { Conversation, MessageRow } from '@pletyvo/types'
 import { ApiError } from '../api'
 import { ownKeysReplaced } from '../e2ee/account'
 import {
@@ -9,21 +10,7 @@ import {
   OwnKeysReplacedError,
   takenAsWritten,
 } from '../e2ee/device'
-import {
-  acceptConversation,
-  block,
-  type Conversation,
-  conversationById,
-  conversationPath,
-  declineConversation,
-  deleteMessage,
-  markRead,
-  messageReactions,
-  messagesOf,
-  type MessageRow,
-  unblock,
-  unreactToMessage,
-} from './api'
+import { acceptConversation, block, conversationById, conversationPath, declineConversation, deleteMessage, markRead, messageReactions, messagesOf, unblock, unreactToMessage } from './api'
 import { type ChatState, ChatThread, type Outgoing, type Shown as ShownRow, threadFor } from './chatThread'
 import type { SealedFile } from './files'
 import { refreshUnreadMessages } from './unread'

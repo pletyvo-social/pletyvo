@@ -1,19 +1,10 @@
 import type { AccountRecord } from '@pletyvo/e2ee'
+import type { Conversation, MessageReactionView, MessageRow } from '@pletyvo/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api'
 import { reloadAfterNavigation, startAppUpdates } from '../appUpdate'
 import { type Device, KeysChangedError, type Readout } from '../e2ee/device'
-import {
-  conversationById,
-  deleteMessage,
-  markRead,
-  messageReactions,
-  messagesOf,
-  unreactToMessage,
-  type Conversation,
-  type MessageReactionView,
-  type MessageRow,
-} from './api'
+import { conversationById, deleteMessage, markRead, messageReactions, messagesOf, unreactToMessage } from './api'
 import { emitMessageEvent } from './events'
 import { type SealedFile, sealAndUpload } from './files'
 import { previewsNow } from './previews'

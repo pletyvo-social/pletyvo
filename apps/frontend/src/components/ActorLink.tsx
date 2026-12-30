@@ -1,7 +1,8 @@
+import type { ActorSummary } from '@pletyvo/types'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useMyProfile } from '../lib/myProfile'
-import { actorPath, serverOf, type ActorSummary } from '../lib/views'
+import { actorPath, serverOf } from '../lib/views'
 
 type Props = { actor: ActorSummary; className?: string; title?: string; children: ReactNode }
 

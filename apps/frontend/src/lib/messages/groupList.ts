@@ -1,8 +1,9 @@
 import type { GroupProfile } from '@pletyvo/e2ee'
+import type { GroupChat } from '@pletyvo/types'
 import { useEffect, useState } from 'react'
 import type { GroupDevice } from '../e2ee/groupDevice'
 import { useRead } from '../query/useRead'
-import { type GroupChat, listGroupChats } from './groupApi'
+import { listGroupChats } from './groupApi'
 import { useRefreshOnEvents } from './useRefreshOnEvents'
 
 /*

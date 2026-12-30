@@ -1,6 +1,6 @@
+import type { Likes } from '@pletyvo/types'
 import { describe, expect, it, vi } from 'vitest'
 import { createLikeSync } from './likeSync'
-import type { Likes } from './posts'
 
 /** A send whose answers the test hands out one by one. */
 function manualSend() {

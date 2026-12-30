@@ -1,15 +1,7 @@
+import type { GroupView, Persona } from '@pletyvo/types'
 import { createContext, useCallback, useContext, useMemo, useState } from 'react'
 import { useMyProfile } from './myProfile'
-import {
-  identitiesOf,
-  type Identity,
-  type Persona,
-  rememberedIdentity,
-  rememberedKey,
-  rememberIdentity,
-  useMyPersonas,
-} from './personas'
-import type { GroupView } from './views'
+import { identitiesOf, type Identity, rememberedIdentity, rememberedKey, rememberIdentity, useMyPersonas } from './personas'
 
 /** Whom the user may write as in one group, and whom they chose. */
 export type GroupIdentities = {

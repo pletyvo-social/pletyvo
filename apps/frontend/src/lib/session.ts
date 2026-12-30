@@ -1,5 +1,4 @@
-/** What sign-up, sign-in and refresh answer: the refresh token is in an HttpOnly cookie. */
-export type AccessToken = { accessToken: string; expiresIn: number }
+import type { AccessToken } from '@pletyvo/types'
 
 /** Refreshed this long before it expires, so a request in flight doesn't outlive it. */
 const EARLY_MS = 30_000

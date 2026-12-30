@@ -1,14 +1,13 @@
+import type { ActorSummary, Conversation } from '@pletyvo/types'
 import { act, createElement, type ReactNode, StrictMode, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import type { Device } from '../../lib/e2ee/device'
-import type { Conversation } from '../../lib/messages/api'
 import { leaveSound, takeSound } from '../../lib/messages/playback'
 import { type Shown, type Thread, threadOf, type ThreadState, useThread } from '../../lib/messages/thread'
 import { MyProfileContext, type MyProfileStore } from '../../lib/myProfile'
-import type { ActorSummary } from '../../lib/views'
 import { ThreadView } from './ThreadView'
 
 // React's act() outside a test renderer.

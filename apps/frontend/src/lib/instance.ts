@@ -1,21 +1,7 @@
+import type { InstanceResponse, VideoLimits } from '@pletyvo/types'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { api } from './api'
 import { publicClient, scoped } from './query/client'
-
-/** `GET /api/v1/instance`, as the backend serves it. */
-type InstanceResponse = {
-  name: string
-  domain: string
-  registrationOpen: boolean
-  captcha: { provider: 'hcaptcha'; siteKey: string } | null
-  /** The VAPID key for Web Push; null with push off on the server. */
-  push: { publicKey: string } | null
-  video: VideoLimits
-  rules: string[]
-}
-
-/** The largest and the longest video a post takes. */
-export type VideoLimits = { maxBytes: number; maxSeconds: number }
 
 /** What this server says about itself before sign-in. */
 export type InstanceInfo = {

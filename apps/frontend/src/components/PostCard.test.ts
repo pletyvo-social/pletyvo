@@ -1,9 +1,10 @@
+import type { Post } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import { setLiked, setPinned, sharePost, type Post } from '../lib/posts'
+import { setLiked, setPinned, sharePost } from '../lib/posts'
 import { PostCard } from './PostCard'
 
 declare global {

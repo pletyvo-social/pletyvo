@@ -1,3 +1,4 @@
+import type { GroupView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
@@ -7,7 +8,6 @@ import { ApiError } from '../lib/api'
 import { createGroup, updateGroup } from '../lib/groups'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { clearSession } from '../lib/session'
-import type { GroupView } from '../lib/views'
 import { signedInElsewhere } from '../test/session'
 import { CreateGroupPage, GroupForm } from './CreateGroupPage'
 

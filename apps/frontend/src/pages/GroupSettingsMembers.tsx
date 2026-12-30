@@ -1,3 +1,4 @@
+import type { GroupRole, GroupView, MemberView } from '@pletyvo/types'
 import { type FormEvent, type ReactNode, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActorLink } from '../components/ActorLink'
@@ -13,7 +14,7 @@ import { VerifiedBadge } from '../components/VerifiedBadge'
 import { ApiError, errorText } from '../lib/api'
 import { approveMember, banMember, giveRole, inviteMember, outranks, removeMember, rolesToGive } from '../lib/groups'
 import { useListAt } from '../lib/query/useList'
-import { actorName, serverOf, type GroupRole, type GroupView, type MemberView } from '../lib/views'
+import { actorName, serverOf } from '../lib/views'
 import members from './GroupMembersPage.module.css'
 import styles from './GroupSettingsPage.module.css'
 

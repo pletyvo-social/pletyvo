@@ -8,8 +8,8 @@ import {
   signGroupInvite,
   toBase64Url,
 } from '@pletyvo/e2ee'
+import type { GroupChat } from '@pletyvo/types'
 import { describe, expect, it, vi } from 'vitest'
-import type { GroupChat } from '../messages/groupApi'
 import { KeysChangedError, OwnKeysReplacedError } from './device'
 import { ForgedRosterError, type GroupDevice, MembershipChangedError } from './groupDevice'
 import { GroupWorld, summaryOf, uriOf } from './groupWorld'

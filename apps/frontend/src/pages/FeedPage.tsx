@@ -1,3 +1,4 @@
+import type { GroupSummary, Page } from '@pletyvo/types'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -13,7 +14,7 @@ import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { publishPost } from '../lib/posts'
 import { usePosts } from '../lib/usePosts'
 import { useResource } from '../lib/useResource'
-import { avatarColorOf, serverOf, type GroupSummary, type Page } from '../lib/views'
+import { avatarColorOf, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './FeedPage.module.css'
 

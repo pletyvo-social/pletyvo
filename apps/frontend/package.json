@@ -17,6 +17,7 @@
     "@hcaptcha/react-hcaptcha": "^2.2.0",
     "@pletyvo/e2ee": "workspace:*",
     "@pletyvo/i18n": "workspace:*",
+    "@pletyvo/types": "workspace:*",
     "@tanstack/react-query": "^5.109.0",
     "@videojs/react": "^10.10.0",
     "dompurify": "^3.5.2",

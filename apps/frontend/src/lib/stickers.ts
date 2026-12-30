@@ -1,19 +1,6 @@
-export type Sticker = { id: string; /** None of a pack on another server. */ packId: string | null; url: string; smallUrl: string; caption: string | null }
-export type StickerRef = { id: string; caption: string }
-export type Pack = {
-  id: string
-  name: string
-  owner: string
-  visibility: 'public' | 'friends' | 'private' | 'members'
-  mine: boolean
-  canEdit: boolean
-  inCollection: boolean
-  available: boolean
-  deleted: boolean
-  stickers: Sticker[]
-}
-export type Packs = { limit: number; packs: Pack[] }
+import type { Pack } from '@pletyvo/types'
 
+export type StickerRef = { id: string; caption: string }
 export function recentStickers(packs: Pack[], ids: string[]) {
   const byId = new Map(packs.flatMap((p) => p.stickers).map((s) => [s.id, s]))
   return ids.flatMap((id) => byId.get(id) ?? [])

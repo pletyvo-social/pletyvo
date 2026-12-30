@@ -1,3 +1,4 @@
+import type { Accent, BirthDateVisibility, CoverPattern, ProfileLink, ProfileSection, ProfileVisibility, WallPolicy } from '@pletyvo/types'
 import { createContext, useContext } from 'react'
 import type { AvatarColor } from '../components/Avatar'
 
@@ -8,8 +9,7 @@ import type { AvatarColor } from '../components/Avatar'
  */
 
 /** Cover colours from the «Затишок» palette; the values are the backend's `accent`. */
-export const ACCENTS = ['sand', 'oak', 'grey_wood', 'beige'] as const
-export type Accent = (typeof ACCENTS)[number]
+export const ACCENTS = ['sand', 'oak', 'grey_wood', 'beige'] as const satisfies readonly Accent[]
 
 /** Each accent is drawn with a theme token, so a custom palette changes it too. */
 export const ACCENT_TOKEN: Record<Accent, AvatarColor> = {
@@ -19,23 +19,16 @@ export const ACCENT_TOKEN: Record<Accent, AvatarColor> = {
   beige: 'badge',
 }
 
-export const COVER_PATTERNS = ['weave', 'stripes', 'none'] as const
-export type CoverPattern = (typeof COVER_PATTERNS)[number]
+export const COVER_PATTERNS = ['weave', 'stripes', 'none'] as const satisfies readonly CoverPattern[]
 
-export const BIRTH_DATE_VISIBILITIES = ['only_me', 'signed_in', 'everyone'] as const
-export type BirthDateVisibility = (typeof BIRTH_DATE_VISIBILITIES)[number]
+export const BIRTH_DATE_VISIBILITIES = ['only_me', 'signed_in', 'everyone'] as const satisfies readonly BirthDateVisibility[]
 
-export const PROFILE_VISIBILITIES = ['everyone', 'signed_in', 'friends'] as const
-export type ProfileVisibility = (typeof PROFILE_VISIBILITIES)[number]
+export const PROFILE_VISIBILITIES = ['everyone', 'signed_in', 'friends'] as const satisfies readonly ProfileVisibility[]
 
-export const WALL_POLICIES = ['owner_only', 'signed_in', 'nobody_else'] as const
-export type WallPolicy = (typeof WALL_POLICIES)[number]
-
-export type ProfileLink = { label: string; url: string }
+export const WALL_POLICIES = ['owner_only', 'signed_in', 'nobody_else'] as const satisfies readonly WallPolicy[]
 
 /** Blocks of the profile page, shown in this order when listed (the backend's PROFILE_SECTIONS). */
-export const PROFILE_SECTIONS = ['about', 'links', 'groups', 'music', 'quote', 'wall'] as const
-export type ProfileSection = (typeof PROFILE_SECTIONS)[number]
+export const PROFILE_SECTIONS = ['about', 'links', 'groups', 'music', 'quote', 'wall'] as const satisfies readonly ProfileSection[]
 
 /** The blocks the owner turns on and off in the editor. */
 export const OPTIONAL_SECTIONS = ['music', 'quote'] as const satisfies readonly ProfileSection[]

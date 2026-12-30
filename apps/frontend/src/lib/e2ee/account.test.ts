@@ -1,8 +1,8 @@
+import type { OwnAccount } from '@pletyvo/types'
 import 'fake-indexeddb/auto'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { OwnAccount } from '../messages/api'
 import { clearSession } from '../session'
 import { readRoot, writeRoot } from './rootStore'
 

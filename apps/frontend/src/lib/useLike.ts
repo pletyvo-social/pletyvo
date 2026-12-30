@@ -1,6 +1,7 @@
+import type { Likes } from '@pletyvo/types'
 import { useEffect, useState } from 'react'
 import { createLikeSync, type LikeSync } from './likeSync'
-import { setLiked, type Likes } from './posts'
+import { setLiked } from './posts'
 
 type Listener = (view: Likes, failed: boolean) => void
 

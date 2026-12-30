@@ -1,3 +1,4 @@
+import type { AlbumPhoto, AlbumView } from '@pletyvo/types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -10,21 +11,7 @@ import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { Menu, type MenuItem } from '../components/Menu'
 import { PhotoViewer, type PhotoViewing } from '../components/PhotoViewer'
-import {
-  addPhotos,
-  ALBUM_LIMITS,
-  atMost,
-  type AlbumPhoto,
-  type AlbumView,
-  type FileProblem,
-  photosPath,
-  pickPhotos,
-  readAlbum,
-  removePhoto,
-  setCaption,
-  updateAlbum,
-  uploadAlbumPhoto,
-} from '../lib/albums'
+import { addPhotos, ALBUM_LIMITS, atMost, type FileProblem, photosPath, pickPhotos, readAlbum, removePhoto, setCaption, updateAlbum, uploadAlbumPhoto } from '../lib/albums'
 import { ApiError, errorText } from '../lib/api'
 import { isHeic, PICTURE_ACCEPT, readHeic } from '../lib/heic'
 import { initialOf, LIMITS } from '../lib/myProfile'
@@ -358,7 +345,6 @@ export function AlbumPage() {
           )}
         </div>
       </div>
-
 
       {photos.length === 0 && uploads.length === 0 ? (
         <Card>

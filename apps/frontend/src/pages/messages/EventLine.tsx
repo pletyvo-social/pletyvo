@@ -1,5 +1,5 @@
+import type { GroupEvent } from '@pletyvo/types'
 import { Icon, type IconName } from '../../components/Icon'
-import type { GroupEvent } from '../../lib/messages/groupApi'
 import styles from './Messages.module.css'
 
 const ICONS: Record<GroupEvent['kind'], IconName> = {

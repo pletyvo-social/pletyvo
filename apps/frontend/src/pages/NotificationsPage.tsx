@@ -1,3 +1,4 @@
+import type { NotificationView } from '@pletyvo/types'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../components/Button'
@@ -20,7 +21,6 @@ import {
   withShown,
 } from '../lib/notifications'
 import { useList } from '../lib/query/useList'
-import type { NotificationView } from '../lib/views'
 import page from './Page.module.css'
 import styles from './NotificationsPage.module.css'
 

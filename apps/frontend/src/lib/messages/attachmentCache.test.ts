@@ -1,6 +1,6 @@
 import type { AttachmentRef } from '@pletyvo/e2ee'
+import type { MessageAttachment } from '@pletyvo/types'
 import { describe, expect, it, vi } from 'vitest'
-import type { MessageAttachment } from './api'
 import { attachmentBlob } from './attachmentCache'
 import { downloadAttachment } from './files'
 

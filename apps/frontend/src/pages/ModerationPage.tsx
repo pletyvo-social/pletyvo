@@ -1,3 +1,4 @@
+import type { ModeratedUser, ModerationFilter } from '@pletyvo/types'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -12,16 +13,7 @@ import { Menu, type MenuEntry } from '../components/Menu'
 import { TextField } from '../components/TextField'
 import { VerifiedBadge } from '../components/VerifiedBadge'
 import { errorText } from '../lib/api'
-import {
-  banUser,
-  blockUser,
-  type ModeratedUser,
-  type ModerationFilter,
-  unbanUser,
-  unblockUser,
-  unverifyUser,
-  verifyUser,
-} from '../lib/moderation'
+import { banUser, blockUser, unbanUser, unblockUser, unverifyUser, verifyUser } from '../lib/moderation'
 import { useMyProfile } from '../lib/myProfile'
 import { usePaged } from '../lib/usePaged'
 import { actorName, actorPath, serverOf } from '../lib/views'

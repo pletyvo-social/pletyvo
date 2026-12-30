@@ -1,10 +1,10 @@
+import type { GroupView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { clearSession, signedIn } from '../lib/session'
-import type { GroupView } from '../lib/views'
 import { tokenFor } from '../test/session'
 import { GroupSettingsMembers } from './GroupSettingsMembers'
 

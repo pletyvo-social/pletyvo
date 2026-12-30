@@ -17,9 +17,9 @@ import {
   utf8,
   uuidBytes,
 } from '@pletyvo/e2ee'
+import type { Conversation, MessageReactionView, MessageRow, SendBody, TrustMarkJson } from '@pletyvo/types'
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api'
-import type { Conversation, MessageReactionView, MessageRow, SendBody, TrustMarkJson } from '../messages/api'
 import { Device, type DeviceServer, ForgedRecordError, KeysChangedError, newAccount, secretsFor } from './device'
 
 const OLENA = 'https://a.example/users/olena'

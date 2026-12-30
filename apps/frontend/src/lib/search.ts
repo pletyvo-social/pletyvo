@@ -1,21 +1,10 @@
 import i18n from '../i18n'
 import { ApiError, errorText } from './api'
-import type { ActorSummary, Friendship } from './views'
 
 /*
  * Search: `/api/v1/search` (apps/backend/src/search). Groups are found by
  * `GET /groups?query=`.
  */
-
-/** `PersonResult`: someone found by name or by address. */
-export type PersonResult = {
-  actor: ActorSummary
-  friendship: Friendship
-  /** On this server. */
-  local: boolean
-  /** The user themselves. */
-  self: boolean
-}
 
 export type SearchTab = 'all' | 'people' | 'groups' | 'posts'
 

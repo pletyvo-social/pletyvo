@@ -1,3 +1,4 @@
+import type { NotificationView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
@@ -6,7 +7,6 @@ import i18n from '../i18n'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { notificationsChanged } from '../lib/notifications'
 import { clearSession } from '../lib/session'
-import type { NotificationView } from '../lib/views'
 import { askedServer, type AskedServer } from '../test/askedServer'
 import { NotificationsPage } from './NotificationsPage'
 

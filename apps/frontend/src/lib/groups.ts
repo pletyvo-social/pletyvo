@@ -1,6 +1,5 @@
+import type { GroupChange, GroupRole, GroupView, JoinPolicy, Membership, MemberView, NewGroup, PostPolicy } from '@pletyvo/types'
 import { api } from './api'
-import type { Accent, CoverPattern } from './myProfile'
-import type { GroupRole, GroupView, JoinPolicy, MemberView, Membership } from './views'
 
 /*
  * Creating a group, as the backend takes it (apps/backend/src/groups:
@@ -9,7 +8,6 @@ import type { GroupRole, GroupView, JoinPolicy, MemberView, Membership } from '.
 
 export const JOIN_POLICIES: readonly JoinPolicy[] = ['open', 'request', 'invite']
 
-export type PostPolicy = GroupView['postPolicy']
 export const POST_POLICIES: readonly PostPolicy[] = ['members', 'admins']
 
 /** The backend's MAX_GROUP_NAME_LENGTH, MAX_GROUP_TOPICS and the description's limit. */
@@ -26,37 +24,8 @@ export function readGroup(slug: string): Promise<GroupView> {
   return api<GroupView>(`/groups/${encodeURIComponent(slug)}`)
 }
 
-/** `POST /api/v1/groups`. */
-export type NewGroup = {
-  slug: string
-  name: string
-  description?: string
-  rules?: string
-  topics: string[]
-  joinPolicy: JoinPolicy
-  postPolicy: PostPolicy
-  accent: Accent
-  coverPattern: CoverPattern
-}
-
 export function createGroup(group: NewGroup): Promise<GroupView> {
   return api<GroupView>('/groups', { method: 'POST', body: group })
-}
-
-/** `PATCH /api/v1/groups/:slug`: only what changes; `null` clears. */
-export type GroupChange = Partial<Omit<NewGroup, 'slug' | 'description' | 'rules'>> & {
-  description?: string | null
-  rules?: string | null
-  avatarMediaId?: string | null
-  coverMediaId?: string | null
-  /** Whether members may make personas (group profiles) there. */
-  personasAllowed?: boolean
-  /** Whether members who aren't moderators may write as the group too. */
-  membersWriteAsGroup?: boolean
-  /** Whether only moderators and up see who is in the group. */
-  membersHidden?: boolean
-  /** Whether the group stays out of group search, topics and post search (for anyone but its members). */
-  hiddenFromSearch?: boolean
 }
 
 export function updateGroup(slug: string, change: GroupChange): Promise<GroupView> {
@@ -67,9 +36,6 @@ export function updateGroup(slug: string, change: GroupChange): Promise<GroupVie
 export function topicHref(topic: string) {
   return `/groups?tab=find&topic=${encodeURIComponent(topic)}`
 }
-
-/** `GET /api/v1/group-topics`: a topic and how many groups have it. */
-export type GroupTopic = { topic: string; groups: number }
 
 /** Joins, asks to join or accepts an invitation, as the group allows. */
 export function joinGroup(slug: string): Promise<Pick<Membership, 'role' | 'status'>> {

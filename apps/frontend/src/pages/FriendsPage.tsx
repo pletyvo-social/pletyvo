@@ -1,3 +1,4 @@
+import type { FriendSummary, FriendView } from '@pletyvo/types'
 import { type KeyboardEvent, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -23,7 +24,7 @@ import {
 import { openConversation } from '../lib/messages/api'
 import { useMyProfile } from '../lib/myProfile'
 import { useFormatRelative } from '../lib/time'
-import { actorName, type FriendSummary, type FriendView, serverOf } from '../lib/views'
+import { actorName, serverOf } from '../lib/views'
 import { messagingErrorText } from './messages/errors'
 import page from './Page.module.css'
 import styles from './FriendsPage.module.css'

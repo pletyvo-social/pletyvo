@@ -1,25 +1,12 @@
 import type { AccountRecord, GroupProfile } from '@pletyvo/e2ee'
+import type { ActorSummary, GroupChat, GroupMember, GroupMessageRow, GroupReactionList } from '@pletyvo/types'
 import { ApiError } from '../api'
 import { ownKeysReplaced } from '../e2ee/account'
 import { KeysChangedError, OwnKeysReplacedError, type Readout, type ShownReaction } from '../e2ee/device'
 import { ForgedRosterError, type GroupDevice, type GroupKeys, MembershipChangedError } from '../e2ee/groupDevice'
-import type { ActorSummary } from '../views'
 import { type ChatState, ChatThread, type Outgoing, type Shown, threadFor } from './chatThread'
 import type { SealedFile } from './files'
-import {
-  deleteGroupChat,
-  deleteGroupMessage,
-  type GroupChat,
-  type GroupMember,
-  groupMessageReactions,
-  type GroupMessageRow,
-  groupMessagesOf,
-  groupPath,
-  type GroupReactionList,
-  markGroupRead,
-  setGroupMuted,
-  unreactToGroupMessage,
-} from './groupApi'
+import { deleteGroupChat, deleteGroupMessage, groupMessageReactions, groupMessagesOf, groupPath, markGroupRead, setGroupMuted, unreactToGroupMessage } from './groupApi'
 import type { Preview } from './previews'
 import { refreshUnreadMessages } from './unread'
 

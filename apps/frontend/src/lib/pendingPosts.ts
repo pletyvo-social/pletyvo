@@ -1,28 +1,14 @@
+import type { PendingPost } from '@pletyvo/types'
 import { useEffect, useRef } from 'react'
 import { api } from './api'
-import type { PostVisibility } from './posts'
 import { type Shared, sharedRead } from './query/sharedRead'
 import { onSignedOut } from './session'
-import type { ActorSummary } from './views'
 
 /*
  * The user's posts whose photos and videos the server still processes
  * (`/api/v1/pending-posts`): theirs alone to see. One gone from the list was
  * published, taken back, or failed (a `post_failed` notification says so).
  */
-
-/** `PendingPost`, as the backend serves it. */
-export type PendingPost = {
-  id: string
-  /** The name of the wall it is for: a username, a group's slug, or `@slug@server`. */
-  wall: string
-  author: ActorSummary
-  text: string | null
-  visibility: PostVisibility
-  photos: number
-  videos: number
-  createdAt: string
-}
 
 /** How long until the list is read again: soon at first (photos take seconds), then less often. */
 export function pollDelay(reads: number): number {

@@ -1,3 +1,4 @@
+import type { ProfileView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
@@ -6,7 +7,6 @@ import i18n from '../i18n'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { clearSession, signedIn } from '../lib/session'
 import { tokenFor } from '../test/session'
-import type { ProfileView } from '../lib/views'
 import { ProfilePage } from './ProfilePage'
 
 // React's act() outside a test renderer.

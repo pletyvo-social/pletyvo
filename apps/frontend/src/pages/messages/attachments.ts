@@ -1,5 +1,5 @@
+import type { MessageAttachment } from '@pletyvo/types'
 import { type RefObject, useEffect, useState } from 'react'
-import type { MessageAttachment } from '../../lib/messages/api'
 import { attachmentBlob } from '../../lib/messages/attachmentCache'
 import type { FileRef } from '../../lib/messages/files'
 import { readVideo, type VideoFacts } from '../../lib/messages/video'

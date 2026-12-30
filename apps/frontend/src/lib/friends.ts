@@ -1,10 +1,10 @@
+import type { FriendLookup, Friendship, FriendSummary, FriendView } from '@pletyvo/types'
 import { useEffect, useRef } from 'react'
 import { api } from './api'
 import { sharedRead } from './query/sharedRead'
 import { useListAt } from './query/useList'
 import { moment } from './query/useRead'
 import { sessionGeneration } from './session'
-import type { FriendLookup, Friendship, FriendSummary, FriendView } from './views'
 
 /*
  * Friends: `/api/v1/friends` (apps/backend/src/friends). A person is named

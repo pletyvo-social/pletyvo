@@ -1,3 +1,4 @@
+import type { Accent, GroupView, OwnerVisibleTo, Persona, PersonaDraft } from '@pletyvo/types'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router'
@@ -15,20 +16,10 @@ import { errorText } from '../lib/api'
 import { PICTURE_ACCEPT } from '../lib/heic'
 import { useHeicPick } from '../lib/useHeicPick'
 import { uploadImage } from '../lib/media'
-import { ACCENT_TOKEN, type Accent, IMAGE_TYPES, LIMITS, initialOf, useMyProfile } from '../lib/myProfile'
-import {
-  createPersona,
-  deletePersona,
-  type OwnerVisibleTo,
-  PERSONA_LIMITS,
-  type Persona,
-  type PersonaDraft,
-  personaName,
-  updatePersona,
-  useMyPersonas,
-} from '../lib/personas'
+import { ACCENT_TOKEN, IMAGE_TYPES, LIMITS, initialOf, useMyProfile } from '../lib/myProfile'
+import { createPersona, deletePersona, PERSONA_LIMITS, personaName, updatePersona, useMyPersonas } from '../lib/personas'
 import { useResource } from '../lib/useResource'
-import { serverOf, type GroupView } from '../lib/views'
+import { serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './PersonasPage.module.css'
 

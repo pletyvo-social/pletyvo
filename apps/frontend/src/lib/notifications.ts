@@ -1,9 +1,10 @@
+import type { Friendship, MutableType, NotificationSettings, NotificationType, NotificationView, Page } from '@pletyvo/types'
 import { useMemo } from 'react'
 import { createStore, useStore } from 'zustand'
 import { api } from './api'
 import { type Shared, sharedRead } from './query/sharedRead'
 import { onSignedOut } from './session'
-import { actorName, actorPath, type Friendship, type NotificationType, type NotificationView, type Page, serverOf } from './views'
+import { actorName, actorPath, serverOf } from './views'
 
 /*
  * Notifications: `/api/v1/notifications` (apps/backend/src/notifications).
@@ -24,9 +25,6 @@ export function typesOf(tab: NotificationTab): NotificationType[] | undefined {
   return tab === 'all' ? undefined : TAB_TYPES[tab]
 }
 
-/** What can be turned off: each notification type, and `message` (pushes of encrypted messages). */
-export type MutableType = Exclude<NotificationType, 'post_failed'> | 'message'
-
 /**
  * The switches in settings, by kind: the types the server writes today.
  * Mentions join them with that feature.
@@ -43,8 +41,6 @@ export function withMuted(muted: MutableType[], type: MutableType, mute: boolean
   const rest = muted.filter((t) => t !== type)
   return mute ? [...rest, type] : rest
 }
-
-export type NotificationSettings = { mutedTypes: MutableType[] }
 
 export const updateNotificationSettings = (settings: NotificationSettings) =>
   api<NotificationSettings>('/notifications/settings', { method: 'PATCH', body: settings })
