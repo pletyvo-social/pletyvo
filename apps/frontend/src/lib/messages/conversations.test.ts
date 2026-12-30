@@ -131,6 +131,15 @@ describe('useConversations', () => {
     expect(shown()).toEqual(ids(0, 20))
   })
 
+  it('drops an event for the list it leaves: the other one is being read already', async () => {
+    await show('chats')
+    asked()
+    await says(message, 100)
+    await show('requests')
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1000)))
+    expect(asked()).toEqual([['requests', 20, null]])
+  })
+
   it('starts the other list from "loading"', async () => {
     await show('chats')
     held = []
