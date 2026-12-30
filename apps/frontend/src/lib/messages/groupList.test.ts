@@ -22,7 +22,7 @@ describe('useGroupList', () => {
   let root: Root
   let list: GroupList
   /** What the device makes of a group's name; undefined: its key couldn't be asked for. */
-  let names: Record<string, string | null | undefined>
+  let names: Record<string, string | null | undefined | Promise<string>>
   let device: GroupDevice
 
   function Probe() {
@@ -44,7 +44,7 @@ describe('useGroupList', () => {
     names = { g1: 'Rowers', g2: null }
     device = {
       profile: async ({ id }: GroupChat) => {
-        const name = names[id]
+        const name = await names[id]
         if (name === undefined) throw new Error('silent server')
         return name === null ? null : ({ name } as unknown as GroupProfile)
       },
@@ -90,6 +90,19 @@ describe('useGroupList', () => {
     await act(async () => list.reload())
     await server.answer(LIST, items('g1', 'g3'))
     expect(named()).toEqual({ g1: 'Rowers', g3: null })
+  })
+
+  it('shows the newest name, whichever is decrypted last', async () => {
+    let late!: (name: string) => void
+    names.g1 = new Promise((resolve) => (late = resolve))
+    await open()
+    await server.answer(LIST, items('g1'))
+    names.g1 = 'Rowers of Lutsk'
+    await act(async () => list.reload())
+    await server.answer(LIST, items('g1'))
+    expect(named()).toEqual({ g1: 'Rowers of Lutsk' })
+    await act(async () => late('Rowers'))
+    expect(named()).toEqual({ g1: 'Rowers of Lutsk' })
   })
 
   it('says that the first read failed, and keeps the groups when a later one does', async () => {
