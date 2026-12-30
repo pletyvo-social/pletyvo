@@ -1,18 +1,18 @@
 import { ApiError } from '@pletyvo/api-client/api'
 import { clearSession } from '@pletyvo/api-client/session'
 import { signedInElsewhere } from '@pletyvo/api-client/test/session'
+import { createGroup, updateGroup } from '@pletyvo/core/groups'
+import { MyProfileContext, type MyProfileStore } from '@pletyvo/core/myProfile'
 import type { GroupView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import i18n from '../i18n'
-import { createGroup, updateGroup } from '../lib/groups'
-import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { CreateGroupPage, GroupForm } from './CreateGroupPage'
 
-vi.mock('../lib/groups', async (original) => ({
-  ...(await original<typeof import('../lib/groups')>()),
+vi.mock('@pletyvo/core/groups', async (original) => ({
+  ...(await original<typeof import('@pletyvo/core/groups')>()),
   createGroup: vi.fn(),
   updateGroup: vi.fn(),
 }))
@@ -161,7 +161,7 @@ describe('CreateGroupPage', () => {
   })
 
   it('sends nothing, and says to reload, once another account signed in in another tab', async () => {
-    const { createGroup: send } = await vi.importActual<typeof import('../lib/groups')>('../lib/groups')
+    const { createGroup: send } = await vi.importActual<typeof import('@pletyvo/core/groups')>('@pletyvo/core/groups')
     vi.mocked(createGroup).mockImplementation(send)
     const fetch = await signedInElsewhere()
     type(field('name'), 'Кіноклуб')

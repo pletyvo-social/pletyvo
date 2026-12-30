@@ -1,10 +1,10 @@
 import { ApiError } from '@pletyvo/api-client/api'
+import { sharePost } from '@pletyvo/core/posts'
 import type { Post } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import { sharePost } from '../lib/posts'
 import { ShareDialog } from './ShareDialog'
 
 declare global {
@@ -12,8 +12,8 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('../lib/posts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/posts')>()),
+vi.mock('@pletyvo/core/posts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pletyvo/core/posts')>()),
   sharePost: vi.fn(),
 }))
 

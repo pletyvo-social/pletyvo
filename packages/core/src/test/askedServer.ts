@@ -9,7 +9,7 @@ type Options = { method?: string; body?: unknown }
 type Open = { request: string; resolve: (body: never) => void; reject: (error: unknown) => void }
 
 /**
- * The API as a test answers it, in place of `lib/api`'s `api()`.
+ * The API as a test answers it, in place of the client's `api()`.
  *
  * `asked` is every request so far, in order (`GET /feed?limit=20`,
  * `PATCH /profiles/me {"quote":null}`), so a test can say exactly what is

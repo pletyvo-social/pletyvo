@@ -1,9 +1,9 @@
 import { setPlatform } from '@pletyvo/api-client/platform'
+import { setMessagePlatform } from '@pletyvo/core/messages/platform'
 import { browser } from './browser'
 import { rootStore } from './lib/e2ee/rootStore'
 import { keepAttachment } from './lib/messages/attachmentCache'
 import { encryptBlob, makePreview } from './lib/messages/browserFiles'
-import { setMessagePlatform } from './lib/messages/platform'
 
 /*
  * Hands the shared code what it needs of the browser. The first import of

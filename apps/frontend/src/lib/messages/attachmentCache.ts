@@ -1,8 +1,8 @@
 import { onSignedOut } from '@pletyvo/api-client/session'
+import { shownType } from '@pletyvo/core/messages/files'
 import type { AttachmentRef } from '@pletyvo/e2ee'
 import type { MessageAttachment } from '@pletyvo/types'
 import { downloadAttachment } from './browserFiles'
-import { shownType } from './files'
 
 /*
  * Files of messages already downloaded and decrypted, in memory while the

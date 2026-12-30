@@ -1,7 +1,7 @@
 import { act, createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { askedServer, type AskedServer } from '../../test/askedServer'
+import { askedServer, type AskedServer } from '../test/askedServer'
 import { type List, useList } from './useList'
 import { moment } from './useRead'
 

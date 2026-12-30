@@ -1,10 +1,10 @@
 import { ApiError } from '@pletyvo/api-client/api'
+import { askFriend, lookupFriend } from '@pletyvo/core/friends'
 import type { FriendLookup, FriendView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { askFriend, lookupFriend } from '../lib/friends'
 import { AddFriendDialog } from './AddFriendDialog'
 
 declare global {
@@ -12,8 +12,8 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('../lib/friends', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/friends')>()),
+vi.mock('@pletyvo/core/friends', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pletyvo/core/friends')>()),
   lookupFriend: vi.fn(),
   askFriend: vi.fn(),
   refreshFriendSummary: vi.fn(() => Promise.resolve()),

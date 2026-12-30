@@ -1,33 +1,33 @@
+import { deleteComment, fetchComments, postComment } from '@pletyvo/core/comments'
+import { MyProfileContext, type MyProfileStore } from '@pletyvo/core/myProfile'
+import type { Identity } from '@pletyvo/core/personas'
+import { editWords } from '@pletyvo/core/posts'
+import { fetchReactors, setReaction } from '@pletyvo/core/reactions'
 import type { Comment, Post } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { deleteComment, fetchComments, postComment } from '../lib/comments'
-import { fetchReactors, setReaction } from '../lib/reactions'
-import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { jpeg, pick, stubPictures } from '../test/pictures'
-import type { Identity } from '../lib/personas'
-import { editWords } from '../lib/posts'
 import { Comments } from './Comments'
 import { IdentityProvider } from './IdentityProvider'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('../lib/posts', async (original) => ({
-  ...(await original<typeof import('../lib/posts')>()),
+vi.mock('@pletyvo/core/posts', async (original) => ({
+  ...(await original<typeof import('@pletyvo/core/posts')>()),
   editWords: vi.fn(),
 }))
 
-vi.mock('../lib/comments', async (original) => ({
-  ...(await original<typeof import('../lib/comments')>()),
+vi.mock('@pletyvo/core/comments', async (original) => ({
+  ...(await original<typeof import('@pletyvo/core/comments')>()),
   fetchComments: vi.fn(),
   postComment: vi.fn(),
   deleteComment: vi.fn(),
 }))
-vi.mock('../lib/reactions', async (original) => ({
-  ...(await original<typeof import('../lib/reactions')>()),
+vi.mock('@pletyvo/core/reactions', async (original) => ({
+  ...(await original<typeof import('@pletyvo/core/reactions')>()),
   setReaction: vi.fn(),
   fetchReactors: vi.fn(),
 }))

@@ -1,8 +1,8 @@
+import type { Device } from '@pletyvo/core/e2ee/device'
 import { type AccountRecord, safetyCode } from '@pletyvo/e2ee'
 import { useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../components/Button'
-import type { Device } from '../../lib/e2ee/device'
 import styles from './Messages.module.css'
 
 /**

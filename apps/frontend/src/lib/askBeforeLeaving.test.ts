@@ -1,6 +1,6 @@
+import { keepUnsaved } from '@pletyvo/core/unsaved'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { askBeforeLeaving } from './askBeforeLeaving'
-import { keepUnsaved } from './unsaved'
 
 /** Whether closing or reloading the page now asks first. */
 const asks = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))

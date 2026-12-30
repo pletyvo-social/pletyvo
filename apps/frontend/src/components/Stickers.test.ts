@@ -1,11 +1,11 @@
+import { MyProfileContext, type MyProfile } from '@pletyvo/core/myProfile'
+import { askedServer, type AskedServer } from '@pletyvo/core/test/askedServer'
 import type { Pack } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { MyProfileContext, type MyProfile } from '../lib/myProfile'
-import { askedServer, type AskedServer } from '../test/askedServer'
 import { StickerPicker } from './Stickers'
 
 let server: AskedServer

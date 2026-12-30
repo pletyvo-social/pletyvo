@@ -1,7 +1,7 @@
+import { type InstanceInfo, RULES_PATH } from '@pletyvo/core/instance'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { type InstanceInfo, RULES_PATH } from '../lib/instance'
 import { Button } from './Button'
 import { RulesList } from './RulesList'
 import styles from './RulesLink.module.css'

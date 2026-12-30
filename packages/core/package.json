@@ -1,0 +1,43 @@
+{
+  "name": "@pletyvo/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What the Pletyvo apps do beside showing it: the server's data as hooks (TanStack Query), the app's own state (Zustand), encrypted messages, limits and wording.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "oxlint src"
+  },
+  "dependencies": {
+    "@pletyvo/api-client": "workspace:*",
+    "@pletyvo/e2ee": "workspace:*",
+    "@pletyvo/types": "workspace:*"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.109.0",
+    "i18next": "^27.2.15",
+    "react": "^19.3.0",
+    "react-i18next": "^18.0.4",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@pletyvo/i18n": "workspace:*",
+    "@tanstack/react-query": "^5.109.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "i18next": "^27.2.15",
+    "jsdom": "^31.3.0",
+    "oxlint": "^1.98.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.4",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2",
+    "zustand": "^5.1.1"
+  }
+}

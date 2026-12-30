@@ -1,8 +1,8 @@
 import { setPlatform } from '@pletyvo/api-client/platform'
+import { setMessagePlatform } from '@pletyvo/core/messages/platform'
 import { browser } from '../browser'
 import '../i18n'
 import { rootStore } from '../lib/e2ee/rootStore'
-import { setMessagePlatform } from '../lib/messages/platform'
 
 /*
  * What main.tsx does first, for tests: the app's texts, and what

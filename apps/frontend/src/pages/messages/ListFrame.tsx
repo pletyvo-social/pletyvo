@@ -1,10 +1,10 @@
+import { useUnreadMessages } from '@pletyvo/core/messages/unread'
 import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
-import { useUnreadMessages } from '../../lib/messages/unread'
 import styles from './Messages.module.css'
 
 export type ListTab = 'chats' | 'requests' | 'groups'

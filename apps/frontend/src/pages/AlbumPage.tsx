@@ -1,5 +1,22 @@
 import { ApiError, errorText } from '@pletyvo/api-client/api'
 import { sessionGeneration } from '@pletyvo/api-client/session'
+import {
+  addPhotos,
+  ALBUM_LIMITS,
+  atMost,
+  type FileProblem,
+  photosPath,
+  pickPhotos,
+  readAlbum,
+  removePhoto,
+  setCaption,
+  updateAlbum,
+  uploadAlbumPhoto,
+} from '@pletyvo/core/albums'
+import { initialOf, LIMITS } from '@pletyvo/core/myProfile'
+import { formatDay } from '@pletyvo/core/time'
+import { useResource } from '@pletyvo/core/useResource'
+import { actorName, avatarColorOf } from '@pletyvo/core/views'
 import type { AlbumPhoto, AlbumView } from '@pletyvo/types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,12 +30,7 @@ import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { Menu, type MenuItem } from '../components/Menu'
 import { PhotoViewer, type PhotoViewing } from '../components/PhotoViewer'
-import { addPhotos, ALBUM_LIMITS, atMost, type FileProblem, photosPath, pickPhotos, readAlbum, removePhoto, setCaption, updateAlbum, uploadAlbumPhoto } from '../lib/albums'
 import { isHeic, PICTURE_ACCEPT, readHeic } from '../lib/heic'
-import { initialOf, LIMITS } from '../lib/myProfile'
-import { formatDay } from '../lib/time'
-import { useResource } from '../lib/useResource'
-import { actorName, avatarColorOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './PhotosPage.module.css'
 import own from './AlbumPage.module.css'

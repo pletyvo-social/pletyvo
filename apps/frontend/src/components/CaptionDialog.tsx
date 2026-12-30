@@ -1,7 +1,7 @@
 import { errorText } from '@pletyvo/api-client/api'
+import { ALBUM_LIMITS } from '@pletyvo/core/albums'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ALBUM_LIMITS } from '../lib/albums'
 import { Button } from './Button'
 import { TextAreaField } from './TextAreaField'
 import styles from './AlbumDialog.module.css'

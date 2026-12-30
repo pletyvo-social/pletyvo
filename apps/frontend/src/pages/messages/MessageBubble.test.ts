@@ -1,12 +1,12 @@
+import type { Readout } from '@pletyvo/core/e2ee/device'
+import type { FileRef } from '@pletyvo/core/messages/files'
+import type { Shown, Thread } from '@pletyvo/core/messages/thread'
 import type { MessageRow } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../../i18n'
-import type { Readout } from '../../lib/e2ee/device'
-import type { FileRef } from '../../lib/messages/files'
-import type { Shown, Thread } from '../../lib/messages/thread'
 import { MessageBubble } from './MessageBubble'
 
 declare global {

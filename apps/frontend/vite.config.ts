@@ -1,6 +1,8 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import apiClient from '../../packages/api-client/package.json' with { type: 'json' }
+import core from '../../packages/core/package.json' with { type: 'json' }
 import { emojiData } from './emoji-data.ts'
 
 // https://vite.dev/config/
@@ -15,6 +17,10 @@ export default defineConfig({
     // "Unauthorized" button lies over the app.
     embeddedVisibility: 'passive',
   },
+  // What the shared packages take from the app is the app's own copy, whatever
+  // version their tests are installed with: a second React breaks every hook of
+  // theirs, and a second i18next knows no texts.
+  resolve: { dedupe: Object.keys({ ...apiClient.peerDependencies, ...core.peerDependencies }) },
   // In development the backend runs beside Vite: /api goes to it, so the app
   // and the API share an origin (the refresh cookie, the Origin check), as
   // behind the production reverse proxy.

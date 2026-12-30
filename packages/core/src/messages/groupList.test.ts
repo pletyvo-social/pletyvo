@@ -4,7 +4,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GroupDevice } from '../e2ee/groupDevice'
-import { askedServer, type AskedServer } from '../../test/askedServer'
+import { askedServer, type AskedServer } from '../test/askedServer'
 import { emitMessageEvent } from './events'
 import { type GroupList, useGroupList } from './groupList'
 

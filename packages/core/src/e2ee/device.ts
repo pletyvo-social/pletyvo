@@ -60,7 +60,7 @@ export type DeviceServer = Pick<
 export type ShownReaction = { emoji: string; mine: boolean; /** Who gave it, in a group. */ actorUri?: string }
 
 /*
- * One device of a person's: what the web app does with encrypted messages,
+ * One device of a person's: what an app does with encrypted messages,
  * following the reference client (apps/backend/test/support/e2ee-device.ts)
  * call by call. The server is the party it does not trust: every record is
  * verified and classified against the person's trust marks, every chat key

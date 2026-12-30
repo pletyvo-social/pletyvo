@@ -1,11 +1,11 @@
 import { ApiError } from '@pletyvo/api-client/api'
+import { type MyProfileStore, useMyProfile } from '@pletyvo/core/myProfile'
+import { askedServer, type AskedServer } from '@pletyvo/core/test/askedServer'
 import type { ProfileView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { askedServer, type AskedServer } from '../test/askedServer'
-import { type MyProfileStore, useMyProfile } from './myProfile'
 import { MyProfileProvider } from './MyProfileProvider'
 
 let server: AskedServer

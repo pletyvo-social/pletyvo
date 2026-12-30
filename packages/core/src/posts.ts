@@ -83,7 +83,7 @@ export async function sendDraft<T>(path: string, body: object): Promise<T> {
 /**
  * Posts the draft on `wall`: a username, a group's slug or `me`. With photos
  * or videos (uploaded by then) the server processes them first: the answer
- * is null, and the post is among the pending ones (lib/pendingPosts.ts)
+ * is null, and the post is among the pending ones (pendingPosts.ts)
  * until it is published.
  */
 export async function publishPost(wall: string, draft: PostDraft, { as, pinned }: PostAs = {}): Promise<Post | null> {

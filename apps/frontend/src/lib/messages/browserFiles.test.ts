@@ -1,9 +1,9 @@
+import { attachmentLink } from '@pletyvo/core/messages/api'
 import { decryptFile, toBase64Url } from '@pletyvo/e2ee'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { attachmentLink } from './api'
 import { downloadAttachment, encryptBlob } from './browserFiles'
 
-vi.mock('./api', () => ({ attachmentLink: vi.fn() }))
+vi.mock('@pletyvo/core/messages/api', () => ({ attachmentLink: vi.fn() }))
 
 afterEach(() => {
   vi.unstubAllGlobals()

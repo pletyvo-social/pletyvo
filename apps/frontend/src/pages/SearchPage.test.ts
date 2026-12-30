@@ -1,11 +1,11 @@
 import { api, ApiError } from '@pletyvo/api-client/api'
+import { MyProfileContext, type MyProfile } from '@pletyvo/core/myProfile'
 import type { ActorSummary, PersonResult } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { MyProfileContext, type MyProfile } from '../lib/myProfile'
 import { SearchPage } from './SearchPage'
 
 declare global {
@@ -20,8 +20,8 @@ const calls: string[] = []
 /** Posts deleted through the page. */
 const deleted: string[] = []
 
-vi.mock('../lib/posts', async (original) => ({
-  ...(await original<typeof import('../lib/posts')>()),
+vi.mock('@pletyvo/core/posts', async (original) => ({
+  ...(await original<typeof import('@pletyvo/core/posts')>()),
   deletePost: vi.fn(async (post: { id: string }) => {
     deleted.push(post.id)
   }),

@@ -1,6 +1,6 @@
 import { MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { messageDevice } from '../../test/messageDevice'
+import { messageDevice } from '../test/messageDevice'
 import { planVideo, prepareVideo, readVideo, recordedSince, VideoError, type VideoFacts } from './video'
 
 const facts = (over: Partial<VideoFacts> = {}): VideoFacts => ({

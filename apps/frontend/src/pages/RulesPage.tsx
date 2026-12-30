@@ -1,9 +1,9 @@
+import { useInstance } from '@pletyvo/core/instance'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useSignedIn } from '../app/useSignedIn'
 import { Card } from '../components/Card'
 import { RulesList } from '../components/RulesList'
-import { useInstance } from '../lib/instance'
 import styles from './AuthPage.module.css'
 
 /** The administrators' rules for this server, readable before signing up. */

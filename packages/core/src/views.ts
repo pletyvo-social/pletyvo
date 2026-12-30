@@ -1,5 +1,5 @@
 import type { ActorSummary } from '@pletyvo/types'
-import i18n from '../i18n'
+import i18n from 'i18next'
 import { ACCENT_TOKEN } from './myProfile'
 
 /*

@@ -3,7 +3,7 @@ import { tokenFor } from '@pletyvo/api-client/test/session'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { askedServer, type AskedServer } from '../../test/askedServer'
+import { askedServer, type AskedServer } from '../test/askedServer'
 import { scoped, sessionClient } from './client'
 import { type Shared, sharedRead } from './sharedRead'
 

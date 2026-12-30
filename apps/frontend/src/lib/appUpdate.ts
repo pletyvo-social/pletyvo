@@ -1,5 +1,5 @@
+import { somethingUnsaved } from '@pletyvo/core/unsaved'
 import { useSyncExternalStore } from 'react'
-import { somethingUnsaved } from './unsaved'
 
 /*
  * A new version of the web app, once deployed, reaches the tabs and
@@ -11,7 +11,7 @@ import { somethingUnsaved } from './unsaved'
  * worker takes control of this page, the page is on the old version: it
  * loads again at a moment that loses nothing. That is when it's hidden (with
  * nothing unsent in it), or on the next move to another page; neither while
- * something unsaved is kept that the page doesn't show (./unsaved.ts).
+ * something unsaved is kept that the page doesn't show (core's unsaved.ts).
  * Meanwhile a notice offers to reload at once (UpdateNotice).
  *
  * We register the worker ourselves rather than with vite-plugin-pwa's
@@ -233,7 +233,7 @@ export function reloadForUpdate(): void {
  * Called after each move to another page: on the old version, the page
  * loads again at the same address, on the new one. The move itself left the
  * page before, so nothing typed there is lost; what is kept from it
- * (./unsaved.ts) would be, so then it waits.
+ * (core's unsaved.ts) would be, so then it waits.
  */
 export function reloadAfterNavigation(): void {
   if (ready && !somethingUnsaved()) reloadOnce(false)

@@ -9,7 +9,7 @@ import { readHeic } from '../lib/heic'
 import { Composer } from './Composer'
 
 vi.mock('../lib/heic', async (original) => ({ ...(await original<object>()), readHeic: vi.fn() }))
-vi.mock('../lib/instance', () => ({
+vi.mock('@pletyvo/core/instance', () => ({
   loadInstance: () => Promise.resolve({ video: { maxBytes: 1000, maxSeconds: 60 } }),
 }))
 vi.mock('@pletyvo/api-client/uploads', async (original) => ({ ...(await original<object>()), uploadToStorage: vi.fn() }))

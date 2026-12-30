@@ -1,4 +1,17 @@
 import { errorText } from '@pletyvo/api-client/api'
+import {
+  acceptFriend,
+  dropFriendRequest,
+  FRIEND_QUERY_MAX,
+  refreshFriendSummary,
+  unfriend,
+  useFriendList,
+  useFriendSummary,
+} from '@pletyvo/core/friends'
+import { openConversation } from '@pletyvo/core/messages/api'
+import { useMyProfile } from '@pletyvo/core/myProfile'
+import { useFormatRelative } from '@pletyvo/core/time'
+import { actorName, serverOf } from '@pletyvo/core/views'
 import type { FriendSummary, FriendView } from '@pletyvo/types'
 import { type KeyboardEvent, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,19 +25,6 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { Menu } from '../components/Menu'
-import {
-  acceptFriend,
-  dropFriendRequest,
-  FRIEND_QUERY_MAX,
-  refreshFriendSummary,
-  unfriend,
-  useFriendList,
-  useFriendSummary,
-} from '../lib/friends'
-import { openConversation } from '../lib/messages/api'
-import { useMyProfile } from '../lib/myProfile'
-import { useFormatRelative } from '../lib/time'
-import { actorName, serverOf } from '../lib/views'
 import { messagingErrorText } from './messages/errors'
 import page from './Page.module.css'
 import styles from './FriendsPage.module.css'

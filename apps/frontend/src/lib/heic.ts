@@ -1,5 +1,5 @@
+import { IMAGE_TYPES } from '@pletyvo/core/myProfile'
 import { decodeHeic } from './heicDecoder'
-import { IMAGE_TYPES } from './myProfile'
 
 /*
  * iPhones save photos as HEIC, which neither the server nor most browsers

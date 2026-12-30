@@ -1,13 +1,13 @@
 import { clearSession } from '@pletyvo/api-client/session'
+import { MyProfileContext, type MyProfileStore } from '@pletyvo/core/myProfile'
+import { notificationsChanged } from '@pletyvo/core/notifications'
+import { askedServer, type AskedServer } from '@pletyvo/core/test/askedServer'
 import type { NotificationView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
-import { notificationsChanged } from '../lib/notifications'
-import { askedServer, type AskedServer } from '../test/askedServer'
 import { NotificationsPage } from './NotificationsPage'
 
 let server: AskedServer

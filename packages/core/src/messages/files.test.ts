@@ -3,7 +3,7 @@ import { device } from '@pletyvo/api-client/test/device'
 import { tokenFor } from '@pletyvo/api-client/test/session'
 import { type AttachmentRef, decryptFile, fromBase64Url, MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import '../../test/messageDevice'
+import '../test/messageDevice'
 import {
   baseType,
   isInlineImage,

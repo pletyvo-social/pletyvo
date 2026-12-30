@@ -2,7 +2,7 @@ import { ApiError } from '@pletyvo/api-client/api'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { askedServer, type AskedServer } from '../test/askedServer'
+import { askedServer, type AskedServer } from './test/askedServer'
 import { type Loaded, useResource } from './useResource'
 
 type Thing = { name: string }

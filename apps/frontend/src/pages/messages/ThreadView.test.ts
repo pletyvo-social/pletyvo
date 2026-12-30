@@ -1,20 +1,20 @@
+import type { Device } from '@pletyvo/core/e2ee/device'
+import { type Shown, type Thread, threadOf, type ThreadState, useThread } from '@pletyvo/core/messages/thread'
+import { MyProfileContext, type MyProfileStore } from '@pletyvo/core/myProfile'
 import type { ActorSummary, Conversation } from '@pletyvo/types'
 import { act, createElement, type ReactNode, StrictMode, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
-import type { Device } from '../../lib/e2ee/device'
 import { leaveSound, takeSound } from '../../lib/messages/playback'
-import { type Shown, type Thread, threadOf, type ThreadState, useThread } from '../../lib/messages/thread'
-import { MyProfileContext, type MyProfileStore } from '../../lib/myProfile'
 import { ThreadView } from './ThreadView'
 
 // React's act() outside a test renderer.
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 // The thread as it stands, without the device, the keys or the server.
-vi.mock('../../lib/messages/thread', () => ({
+vi.mock('@pletyvo/core/messages/thread', () => ({
   threadOf: vi.fn(),
   useThread: vi.fn(),
   setShownConversation: vi.fn(),

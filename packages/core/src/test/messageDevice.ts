@@ -1,6 +1,6 @@
 import { encryptFile, generateFileKey } from '@pletyvo/e2ee'
 import { vi } from 'vitest'
-import { type DeviceRoot, type MessageFiles, type RootStore, setMessagePlatform } from '../lib/messages/platform'
+import { type DeviceRoot, type MessageFiles, type RootStore, setMessagePlatform } from '../messages/platform'
 
 /*
  * What a device does for encrypted messages, for tests of the shared code:

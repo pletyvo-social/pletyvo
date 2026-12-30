@@ -1,5 +1,5 @@
-import { baseType, roundType } from './files'
-import { ROUND_PX } from './video'
+import { baseType, roundType } from '@pletyvo/core/messages/files'
+import { ROUND_PX } from '@pletyvo/core/messages/video'
 
 /*
  * Records a round video. The camera is drawn, cut to a square, on a canvas,

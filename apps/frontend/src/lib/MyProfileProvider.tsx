@@ -1,8 +1,8 @@
 import { errorText } from '@pletyvo/api-client/api'
+import { MyProfileContext } from '@pletyvo/core/myProfile'
+import { useProfileStore } from '@pletyvo/core/profileStore'
 import type { ReactNode } from 'react'
 import { LoadState } from '../components/LoadState'
-import { MyProfileContext } from './myProfile'
-import { useProfileStore } from './profileStore'
 
 /** The signed-in user's profile, from the server; under `RequireSession`. */
 export function MyProfileProvider({ children }: { children: ReactNode }) {

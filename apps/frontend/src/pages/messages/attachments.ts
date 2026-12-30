@@ -1,8 +1,8 @@
+import type { FileRef } from '@pletyvo/core/messages/files'
+import { readVideo, type VideoFacts } from '@pletyvo/core/messages/video'
 import type { MessageAttachment } from '@pletyvo/types'
 import { type RefObject, useEffect, useState } from 'react'
 import { attachmentBlob } from '../../lib/messages/attachmentCache'
-import type { FileRef } from '../../lib/messages/files'
-import { readVideo, type VideoFacts } from '../../lib/messages/video'
 
 /** Saves `blob` as `name` on the device. */
 export function saveFile(blob: Blob, name: string) {

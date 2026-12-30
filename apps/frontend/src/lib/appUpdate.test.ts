@@ -1,3 +1,4 @@
+import { keepUnsaved } from '@pletyvo/core/unsaved'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CHECK_EVERY_MS,
@@ -13,7 +14,6 @@ import {
   startAppUpdates,
   updateReady,
 } from './appUpdate'
-import { keepUnsaved } from './unsaved'
 
 /** navigator.serviceWorker, as far as the module uses it. */
 class FakeWorker extends EventTarget {
@@ -170,7 +170,7 @@ describe('startAppUpdates', () => {
   it('reloads when asked again by a person who chose to stay the first time, with something unsent', async () => {
     await open()
     worker.takeOver()
-    // The browser asked before it left the page (lib/messages/thread.ts), and the answer was no.
+    // The browser asked before it left the page (lib/askBeforeLeaving.ts), and the answer was no.
     reloadForUpdate()
     expect(reload).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(STAYED_MS)

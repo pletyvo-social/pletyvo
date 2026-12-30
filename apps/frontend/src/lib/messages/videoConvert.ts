@@ -1,4 +1,6 @@
 import { typeOfFile } from '@pletyvo/api-client/uploads'
+import { baseType, isRound, PREVIEW_PX, videoType } from '@pletyvo/core/messages/files'
+import { AUDIO_BITS, COPIED_AUDIO_BITS, planVideo, type ReadyVideo, VideoError, type VideoFacts } from '@pletyvo/core/messages/video'
 import { MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import {
   BlobSource,
@@ -20,8 +22,6 @@ import {
   Quality,
   WEBM,
 } from 'mediabunny'
-import { baseType, isRound, PREVIEW_PX, videoType } from './files'
-import { AUDIO_BITS, COPIED_AUDIO_BITS, planVideo, type ReadyVideo, VideoError, type VideoFacts } from './video'
 
 /*
  * Reads videos and makes them smaller on the device, with the browser's own

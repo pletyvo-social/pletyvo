@@ -1,8 +1,8 @@
+import { actorName } from '@pletyvo/core/views'
 import type { ActorSummary } from '@pletyvo/types'
 import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from '../../components/ActorAvatar'
 import { Button } from '../../components/Button'
-import { actorName } from '../../lib/views'
 import { ChatDialog } from './ChatDialog'
 import styles from './Messages.module.css'
 

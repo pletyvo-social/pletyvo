@@ -1,11 +1,11 @@
 import { clearSession } from '@pletyvo/api-client/session'
+import { MyProfileContext, type MyProfileStore } from '@pletyvo/core/myProfile'
+import { askedServer, type AskedServer } from '@pletyvo/core/test/askedServer'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
-import { askedServer, type AskedServer } from '../test/askedServer'
 import { MessagesSettingsCard } from './MessagesSettingsCard'
 
 let server: AskedServer
@@ -14,8 +14,8 @@ vi.mock('@pletyvo/api-client/api', async (original) => ({
   api: (path: string, options?: object) => server.api(path, options),
 }))
 // Whether messages are on has its own tests; the people blocked are listed either way.
-vi.mock('../lib/e2ee/account', async (original) => ({
-  ...(await original<typeof import('../lib/e2ee/account')>()),
+vi.mock('@pletyvo/core/e2ee/account', async (original) => ({
+  ...(await original<typeof import('@pletyvo/core/e2ee/account')>()),
   useE2ee: () => ({ status: 'off' }),
 }))
 

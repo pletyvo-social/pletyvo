@@ -1,4 +1,4 @@
-import type { DeviceRoot, RootStore } from '../messages/platform'
+import type { DeviceRoot, RootStore } from '@pletyvo/core/messages/platform'
 
 /*
  * The root secret of a person's encrypted messages, kept on this device:

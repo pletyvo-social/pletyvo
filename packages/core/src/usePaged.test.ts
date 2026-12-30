@@ -1,7 +1,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { askedServer, type AskedServer } from '../test/askedServer'
+import { askedServer, type AskedServer } from './test/askedServer'
 import { usePaged, type Paged } from './usePaged'
 
 type Item = { id: string; liked?: boolean }

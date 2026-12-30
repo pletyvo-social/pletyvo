@@ -4,7 +4,7 @@ import { onlineManager } from '@tanstack/react-query'
 import { act, createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { askedServer, type AskedServer } from '../../test/askedServer'
+import { askedServer, type AskedServer } from '../test/askedServer'
 import { sessionClient } from './client'
 import { moment, type Read, useRead } from './useRead'
 

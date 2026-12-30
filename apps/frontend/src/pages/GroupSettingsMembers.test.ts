@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { GroupSettingsMembers } from './GroupSettingsMembers'
 
-vi.mock('../lib/myProfile', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/myProfile')>()),
+vi.mock('@pletyvo/core/myProfile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pletyvo/core/myProfile')>()),
   useMyProfile: () => ({ profile: { handle: '@me@pletyvo.test' } }),
 }))
 

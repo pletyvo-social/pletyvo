@@ -1,4 +1,4 @@
-import type { EmojiEntry, EmojiLanguage } from './emoji'
+import type { EmojiEntry, EmojiLanguage } from '@pletyvo/core/emoji'
 
 const loaded = new Map<EmojiLanguage, Promise<EmojiEntry[]>>()
 

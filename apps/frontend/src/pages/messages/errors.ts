@@ -1,10 +1,10 @@
 import { ApiError, errorText } from '@pletyvo/api-client/api'
+import { ForgedRecordError, KeysChangedError, OwnKeysReplacedError } from '@pletyvo/core/e2ee/device'
+import { ForgedRosterError, MembershipChangedError, NoGroupNameError } from '@pletyvo/core/e2ee/groupDevice'
+import { VideoError } from '@pletyvo/core/messages/video'
 import { E2eeError } from '@pletyvo/e2ee'
 import type { ConversationState } from '@pletyvo/types'
 import i18n from '../../i18n'
-import { ForgedRecordError, KeysChangedError, OwnKeysReplacedError } from '../../lib/e2ee/device'
-import { ForgedRosterError, MembershipChangedError, NoGroupNameError } from '../../lib/e2ee/groupDevice'
-import { VideoError } from '../../lib/messages/video'
 
 /*
  * What to tell people when something about messages fails: the error codes

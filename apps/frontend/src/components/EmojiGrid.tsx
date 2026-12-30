@@ -1,8 +1,8 @@
+import { type EmojiEntry, readRecentEmoji, readTone, rememberEmoji, saveTone, searchEmoji, toned } from '@pletyvo/core/emoji'
+import { MyProfileContext } from '@pletyvo/core/myProfile'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { type EmojiEntry, readRecentEmoji, readTone, rememberEmoji, saveTone, searchEmoji, toned } from '../lib/emoji'
 import { loadEmoji } from '../lib/emojiLists'
-import { MyProfileContext } from '../lib/myProfile'
 import styles from './EmojiGrid.module.css'
 
 /** Recent emoji are each account's: a browser may be shared, and some were picked for messages. */

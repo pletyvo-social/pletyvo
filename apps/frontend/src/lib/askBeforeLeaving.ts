@@ -1,4 +1,4 @@
-import { watchLeaving } from './unsaved'
+import { watchLeaving } from '@pletyvo/core/unsaved'
 
 const askFirst = (event: BeforeUnloadEvent) => event.preventDefault()
 
@@ -10,8 +10,8 @@ function listen(ask: boolean) {
 
 /**
  * Closing or reloading the page asks first while something would be lost
- * (./unsaved.ts). The browser shows the question, in its own words. Called
- * once, from main.tsx. Returns a function that stops it (tests).
+ * (core's unsaved.ts). The browser shows the question, in its own words.
+ * Called once, from main.tsx. Returns a function that stops it (tests).
  */
 export function askBeforeLeaving(): () => void {
   const stop = watchLeaving(listen)

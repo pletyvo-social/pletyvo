@@ -1,11 +1,11 @@
 import { ApiError } from '@pletyvo/api-client/api'
+import { deletePost, getPost } from '@pletyvo/core/posts'
 import type { Post } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import { deletePost, getPost } from '../lib/posts'
 import { PostPage } from './PostPage'
 
 declare global {
@@ -13,8 +13,8 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('../lib/posts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/posts')>()),
+vi.mock('@pletyvo/core/posts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pletyvo/core/posts')>()),
   getPost: vi.fn(),
   deletePost: vi.fn(),
 }))
@@ -28,8 +28,8 @@ vi.mock('../components/Comments', async () => {
   }
 })
 
-vi.mock('../lib/myProfile', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/myProfile')>()),
+vi.mock('@pletyvo/core/myProfile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pletyvo/core/myProfile')>()),
   useMyProfile: () => ({ profile: { handle: '@me@example.org' } }),
 }))
 

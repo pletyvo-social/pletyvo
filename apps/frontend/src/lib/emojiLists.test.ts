@@ -1,5 +1,5 @@
+import { isReactionEmoji, searchEmoji } from '@pletyvo/core/emoji'
 import { describe, expect, it, vi } from 'vitest'
-import { isReactionEmoji, searchEmoji } from './emoji'
 import { loadEmoji } from './emojiLists'
 
 describe('the emoji lists', () => {

@@ -1,24 +1,24 @@
 import * as client from '@pletyvo/api-client/api'
+import type { GroupDevice } from '@pletyvo/core/e2ee/groupDevice'
+import { GroupWorld, summaryOf, uriOf } from '@pletyvo/core/e2ee/groupWorld'
+import { unreadMessages } from '@pletyvo/core/messages/api'
+import { emitMessageEvent } from '@pletyvo/core/messages/events'
+import * as http from '@pletyvo/core/messages/groupApi'
+import { refreshUnreadMessages } from '@pletyvo/core/messages/unread'
+import { MyProfileContext, type MyProfile, type MyProfileStore } from '@pletyvo/core/myProfile'
 import { act, createElement, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
-import type { GroupDevice } from '../../lib/e2ee/groupDevice'
-import { GroupWorld, summaryOf, uriOf } from '../../lib/e2ee/groupWorld'
-import { unreadMessages } from '../../lib/messages/api'
-import { emitMessageEvent } from '../../lib/messages/events'
-import * as http from '../../lib/messages/groupApi'
-import { refreshUnreadMessages } from '../../lib/messages/unread'
-import { MyProfileContext, type MyProfile, type MyProfileStore } from '../../lib/myProfile'
 import { GroupChats } from './GroupChats'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-// The screens with real devices and keys, over a server made for the test (lib/e2ee/groupWorld.ts).
+// The screens with real devices and keys, over a server made for the test (@pletyvo/core/e2ee/groupWorld).
 const { shownDevice } = vi.hoisted(() => ({ shownDevice: { now: null as unknown } }))
-vi.mock('../../lib/e2ee/groupDevice', async (original) => ({ ...(await original<object>()), groupDeviceOf: () => shownDevice.now }))
-vi.mock('../../lib/messages/groupApi', async (original) => ({
+vi.mock('@pletyvo/core/e2ee/groupDevice', async (original) => ({ ...(await original<object>()), groupDeviceOf: () => shownDevice.now }))
+vi.mock('@pletyvo/core/messages/groupApi', async (original) => ({
   groupPath: (await original<typeof http>()).groupPath,
   listGroupChats: vi.fn(),
   unreactToGroupMessage: vi.fn(),
@@ -29,8 +29,8 @@ vi.mock('../../lib/messages/groupApi', async (original) => ({
   setGroupMuted: vi.fn(async () => undefined),
   deleteGroupChat: vi.fn(async () => undefined),
 }))
-vi.mock('../../lib/messages/api', async (original) => ({ ...(await original<object>()), unreadMessages: vi.fn(async () => ({ messages: 0, requests: 0 })) }))
-vi.mock('../../lib/e2ee/account', () => ({ ownKeysReplaced: vi.fn() }))
+vi.mock('@pletyvo/core/messages/api', async (original) => ({ ...(await original<object>()), unreadMessages: vi.fn(async () => ({ messages: 0, requests: 0 })) }))
+vi.mock('@pletyvo/core/e2ee/account', () => ({ ownKeysReplaced: vi.fn() }))
 vi.mock('@pletyvo/api-client/api', async (original) => ({ ...(await original<object>()), api: vi.fn() }))
 
 let world: GroupWorld

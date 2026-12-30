@@ -1,5 +1,5 @@
+import type { AvatarColor } from '@pletyvo/core/views'
 import type { CSSProperties } from 'react'
-import type { AvatarColor } from '../lib/views'
 import styles from './Avatar.module.css'
 import { BannedAvatar } from './BannedAvatar'
 

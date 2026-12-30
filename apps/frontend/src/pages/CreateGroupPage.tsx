@@ -1,5 +1,19 @@
 import { ApiError } from '@pletyvo/api-client/api'
 import { uploadImage } from '@pletyvo/api-client/media'
+import {
+  cleanSlug,
+  createGroup,
+  GROUP_LIMITS,
+  isValidTopic,
+  JOIN_POLICIES,
+  normalizeTopic,
+  POST_POLICIES,
+  SLUG_PATTERN,
+  suggestSlug,
+  updateGroup,
+} from '@pletyvo/core/groups'
+import { ACCENT_TOKEN, ACCENTS, COVER_PATTERNS, IMAGE_TYPES, initialOf, LIMITS, useMyProfile } from '@pletyvo/core/myProfile'
+import { avatarColorOf, serverOf } from '@pletyvo/core/views'
 import type { Accent, CoverPattern, GroupChange, GroupView, JoinPolicy, PostPolicy } from '@pletyvo/types'
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,9 +28,6 @@ import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
 import { PICTURE_ACCEPT } from '../lib/heic'
 import { useHeicPick } from '../lib/useHeicPick'
-import { cleanSlug, createGroup, GROUP_LIMITS, isValidTopic, JOIN_POLICIES, normalizeTopic, POST_POLICIES, SLUG_PATTERN, suggestSlug, updateGroup } from '../lib/groups'
-import { ACCENT_TOKEN, ACCENTS, COVER_PATTERNS, IMAGE_TYPES, initialOf, LIMITS, useMyProfile } from '../lib/myProfile'
-import { avatarColorOf, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './CreateGroupPage.module.css'
 

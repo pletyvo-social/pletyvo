@@ -1,14 +1,14 @@
 import { api, ApiError } from '@pletyvo/api-client/api'
 import { uploadImage } from '@pletyvo/api-client/media'
+import { updateGroup } from '@pletyvo/core/groups'
+import { MyProfileContext, type MyProfileStore } from '@pletyvo/core/myProfile'
+import { rememberIdentity } from '@pletyvo/core/personas'
 import type { GroupView, Membership, MemberView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { type InitialEntry, MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
-import { updateGroup } from '../lib/groups'
-import { rememberIdentity } from '../lib/personas'
 import { GroupMembersPage } from './GroupMembersPage'
 import { GroupPage } from './GroupPage'
 import { GroupSettingsPage } from './GroupSettingsPage'
@@ -17,8 +17,8 @@ vi.mock('@pletyvo/api-client/api', async (original) => ({
   ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: vi.fn(),
 }))
-vi.mock('../lib/groups', async (original) => ({
-  ...(await original<typeof import('../lib/groups')>()),
+vi.mock('@pletyvo/core/groups', async (original) => ({
+  ...(await original<typeof import('@pletyvo/core/groups')>()),
   updateGroup: vi.fn(),
 }))
 vi.mock('@pletyvo/api-client/media', () => ({ uploadImage: vi.fn() }))

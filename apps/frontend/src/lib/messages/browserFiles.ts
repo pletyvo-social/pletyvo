@@ -1,3 +1,5 @@
+import { attachmentLink } from '@pletyvo/core/messages/api'
+import { INLINE_IMAGE_TYPES, PREVIEW_PX, shownType } from '@pletyvo/core/messages/files'
 import {
   type AttachmentRef,
   decryptFile,
@@ -10,12 +12,10 @@ import {
   MAX_FILE_BYTES,
 } from '@pletyvo/e2ee'
 import type { MessageAttachment } from '@pletyvo/types'
-import { attachmentLink } from './api'
-import { INLINE_IMAGE_TYPES, PREVIEW_PX, shownType } from './files'
 
 /*
  * How the browser encrypts, decrypts and shrinks the files of messages
- * (./files.ts).
+ * (@pletyvo/core/messages/files).
  */
 
 /** Above this, a file is encrypted in a worker, a chunk at a time. */

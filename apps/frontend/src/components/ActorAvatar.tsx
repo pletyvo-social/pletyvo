@@ -1,6 +1,6 @@
+import { initialOf } from '@pletyvo/core/myProfile'
+import { avatarOf, signedName } from '@pletyvo/core/views'
 import type { ActorSummary } from '@pletyvo/types'
-import { initialOf } from '../lib/myProfile'
-import { avatarOf, signedName } from '../lib/views'
 import { Avatar } from './Avatar'
 
 type Props = {

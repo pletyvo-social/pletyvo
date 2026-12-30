@@ -1,18 +1,18 @@
 import { clearSession, signedIn } from '@pletyvo/api-client/session'
 import { tokenFor } from '@pletyvo/api-client/test/session'
+import { uploadAlbumPhoto } from '@pletyvo/core/albums'
 import type { AlbumView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { uploadAlbumPhoto } from '../lib/albums'
 import { heic, jpeg, pick, stubPictures } from '../test/pictures'
 import { readHeic } from '../lib/heic'
 import { AlbumPage } from './AlbumPage'
 
 vi.mock('../lib/heic', async (original) => ({ ...(await original<object>()), readHeic: vi.fn() }))
-vi.mock('../lib/albums', async (original) => ({ ...(await original<object>()), uploadAlbumPhoto: vi.fn() }))
+vi.mock('@pletyvo/core/albums', async (original) => ({ ...(await original<object>()), uploadAlbumPhoto: vi.fn() }))
 
 // React's act() outside a test renderer.
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

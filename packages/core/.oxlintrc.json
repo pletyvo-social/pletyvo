@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "oxc"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    // A phone has none of these: what the app needs of them, its platform
+    // hands in (@pletyvo/api-client/platform, src/messages/platform.ts).
+    "no-restricted-globals": [
+      "error",
+      "window",
+      "document",
+      "navigator",
+      "location",
+      "localStorage",
+      "sessionStorage",
+      "indexedDB",
+      "BroadcastChannel",
+      "XMLHttpRequest"
+    ]
+  },
+  "overrides": [
+    {
+      // Tests of hooks render in jsdom.
+      "files": ["**/*.test.ts"],
+      "rules": { "no-restricted-globals": "off" }
+    }
+  ]
+}
