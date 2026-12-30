@@ -1,4 +1,5 @@
 import { clearSession } from '@pletyvo/api-client/session'
+import { device } from '@pletyvo/api-client/test/device'
 import type { GroupView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -34,7 +35,7 @@ describe('useGroupIdentities', () => {
 
   beforeEach(() => {
     clearSession()
-    localStorage.clear()
+    device.reset()
     server = askedServer()
     root = createRoot(document.createElement('div'))
   })

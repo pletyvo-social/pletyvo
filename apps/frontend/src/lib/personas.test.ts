@@ -1,3 +1,4 @@
+import { device } from '@pletyvo/api-client/test/device'
 import type { ActorSummary, GroupView, Persona } from '@pletyvo/types'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { identitiesOf, rememberIdentity, rememberedIdentity } from './personas'
@@ -48,7 +49,7 @@ describe('identitiesOf', () => {
 })
 
 describe('the remembered choice', () => {
-  beforeEach(() => localStorage.clear())
+  beforeEach(() => device.reset())
   const choices = identitiesOf(actor('me'), [persona('torvald')], group(false))
 
   it('comes back for the same group', () => {

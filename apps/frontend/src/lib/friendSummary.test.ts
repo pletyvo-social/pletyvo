@@ -1,4 +1,5 @@
 import { clearSession } from '@pletyvo/api-client/session'
+import { device } from '@pletyvo/api-client/test/device'
 import type { FriendSummary } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -27,7 +28,7 @@ describe('the counts of friends', () => {
   const open = () => act(() => root.render([createElement(Badge, { key: 0, at: 0 }), createElement(Badge, { key: 1, at: 1 })]))
   const friends = () => shown.map((one) => one?.friends ?? null)
   const changed = () => act(async () => void refreshFriendSummary())
-  const comeBack = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  const comeBack = () => act(async () => device.show(true))
 
   beforeEach(() => {
     clearSession()

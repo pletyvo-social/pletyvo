@@ -1,10 +1,9 @@
-import { clearSession } from '@pletyvo/api-client/session'
+import { device } from '@pletyvo/api-client/test/device'
 import type { OwnAccount } from '@pletyvo/types'
-import 'fake-indexeddb/auto'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { messagePlatform } from '../messages/platform'
+import { messageDevice } from '../../test/messageDevice'
 
 const ACTOR = 'https://a.example/users/olena'
 
@@ -48,10 +47,15 @@ vi.mock('../messages/api', () => ({
   }),
 }))
 
-// A fresh module (its state) for each test, as after a page load.
-async function pageLoad() {
+const { roots } = messageDevice
+
+/** Fresh modules (their state), as after a page load, on the same device. */
+async function pageLoad(platform = device.platform) {
   vi.resetModules()
-  await import('../../test/platform')
+  const { setPlatform } = await import('@pletyvo/api-client/platform')
+  const { setMessagePlatform } = await import('../messages/platform')
+  setPlatform(platform)
+  setMessagePlatform(messageDevice)
   return import('./account')
 }
 
@@ -76,9 +80,10 @@ async function otherDevice(keyVersion: number) {
   }
 }
 
-afterEach(() => {
-  clearSession('signedOut')
-})
+/** The person signs out in another tab: every page loaded so far follows. */
+const signOutElsewhere = () => device.otherTab.says('pletyvo:session', 'signedOut')
+
+afterEach(signOutElsewhere)
 
 describe('e2ee account', () => {
   it('turns messages on, shows the recovery key once, and is ready when it was typed back', async () => {
@@ -90,12 +95,12 @@ describe('e2ee account', () => {
     if (shown.status !== 'confirm') return
     expect(shown.recoveryKey).toMatch(/^([0-9A-Z]{4}-){13}[0-9A-Z]{4}$/)
     expect(server.record?.keyVersion).toBe(1)
-    expect((await messagePlatform().roots.read(ACTOR))?.recoveryConfirmed).toBe(false)
+    expect((await roots.read(ACTOR))?.recoveryConfirmed).toBe(false)
     // Nothing the server got holds the root or the recovery key.
     expect(JSON.stringify(server)).not.toContain(shown.recoveryKey)
     await account.recoveryKeySaved()
     expect(account.e2eeNow().status).toBe('ready')
-    expect((await messagePlatform().roots.read(ACTOR))?.recoveryConfirmed).toBe(true)
+    expect((await roots.read(ACTOR))?.recoveryConfirmed).toBe(true)
   })
 
   it('makes a new recovery key when the page was left before the last one was typed back', async () => {
@@ -118,7 +123,7 @@ describe('e2ee account', () => {
     if (shown.status !== 'confirm') throw new Error('no key shown')
     await account.recoveryKeySaved()
     // A new device: nothing kept here.
-    clearSession('signedOut')
+    signOutElsewhere()
     await new Promise((resolve) => setTimeout(resolve, 0))
     account = await load()
     expect(account.e2eeNow()).toMatchObject({ status: 'locked', replaced: false })
@@ -133,16 +138,16 @@ describe('e2ee account', () => {
     let account = await load()
     await account.setUpMessages()
     await account.recoveryKeySaved()
-    const oldRoot = (await messagePlatform().roots.read(ACTOR))!
+    const oldRoot = (await roots.read(ACTOR))!
     await account.startOver()
     expect(server.record?.keyVersion).toBe(2)
     expect(calls).toContain('putAccount 1')
     await account.recoveryKeySaved()
     // Another device still holds version 1.
-    await messagePlatform().roots.write(oldRoot)
+    await roots.write(oldRoot)
     account = await load()
     expect(account.e2eeNow()).toMatchObject({ status: 'locked', replaced: true })
-    expect(await messagePlatform().roots.read(ACTOR)).toBeNull()
+    expect(await roots.read(ACTOR)).toBeNull()
   })
 
   it('changes the recovery key, keeping the keys', async () => {
@@ -162,7 +167,7 @@ describe('e2ee account', () => {
     lostAnswer = true
     await expect(account.setUpMessages()).rejects.toThrow('Failed to fetch')
     expect(server.record?.keyVersion).toBe(1)
-    expect(await messagePlatform().roots.read(ACTOR)).not.toBeNull()
+    expect(await roots.read(ACTOR)).not.toBeNull()
     account = await load()
     expect(account.e2eeNow()).toMatchObject({ status: 'confirm', reason: 'unconfirmed' })
   })
@@ -175,7 +180,7 @@ describe('e2ee account', () => {
     server = { actor: ACTOR, record: other.body.record, recovery: other.body.recovery }
     await account.setUpMessages()
     expect(account.e2eeNow()).toMatchObject({ status: 'locked', tookOver: true })
-    expect(await messagePlatform().roots.read(ACTOR)).toBeNull()
+    expect(await roots.read(ACTOR)).toBeNull()
   })
 
   it('leads to the recovery key when another device turned messages on while this one did', async () => {
@@ -183,7 +188,7 @@ describe('e2ee account', () => {
     meanwhile = await otherDevice(1)
     await account.setUpMessages()
     expect(account.e2eeNow()).toMatchObject({ status: 'locked', tookOver: true })
-    expect(await messagePlatform().roots.read(ACTOR)).toBeNull()
+    expect(await roots.read(ACTOR)).toBeNull()
   })
 
   it.each([
@@ -226,29 +231,33 @@ describe('e2ee account', () => {
     await running
 
     expect(account.e2eeNow()).toEqual({ status: 'loading' })
-    await vi.waitFor(async () => expect(await messagePlatform().roots.read(ACTOR)).toBeNull())
+    await vi.waitFor(async () => expect(await roots.read(ACTOR)).toBeNull())
   })
 
   it('is read again when another tab changes it, but not while this one shows a recovery key', async () => {
     const account = await load()
     const { ownAccount } = await import('../messages/api')
-    const otherTab = new BroadcastChannel('pletyvo:e2ee')
     const heard = async () => {
       vi.mocked(ownAccount).mockClear()
-      otherTab.postMessage('changed')
+      device.otherTab.says('pletyvo:e2ee', 'changed')
       await new Promise((resolve) => setTimeout(resolve, 50))
       return vi.mocked(ownAccount).mock.calls.length
     }
-    try {
-      expect(await heard()).toBe(1)
-      await account.setUpMessages()
-      const shown = account.e2eeNow()
-      expect(shown.status).toBe('confirm')
-      expect(await heard()).toBe(0)
-      expect(account.e2eeNow()).toBe(shown)
-    } finally {
-      otherTab.close()
-    }
+    expect(await heard()).toBe(1)
+    await account.setUpMessages()
+    const shown = account.e2eeNow()
+    expect(shown.status).toBe('confirm')
+    expect(await heard()).toBe(0)
+    expect(account.e2eeNow()).toBe(shown)
+  })
+
+  it('waits for the other tab that shows a new recovery key', async () => {
+    const first = await load()
+    await first.setUpMessages()
+    const account = await pageLoad({ ...device.platform, hold: async () => null })
+    await account.loadE2ee()
+    expect(account.e2eeNow()).toEqual({ status: 'confirmElsewhere' })
+    expect(calls).toEqual(['putAccount null'])
   })
 
   it('is read once for all that show it, the first time one does', async () => {
@@ -282,7 +291,8 @@ describe('e2ee account', () => {
     const account = await load()
     await account.setUpMessages()
     await account.recoveryKeySaved()
-    clearSession('signedOut')
-    await vi.waitFor(async () => expect(await messagePlatform().roots.read(ACTOR)).toBeNull())
+    const { clearSession: signOut } = await import('@pletyvo/api-client/session')
+    signOut('signedOut')
+    await vi.waitFor(async () => expect(await roots.read(ACTOR)).toBeNull())
   })
 })

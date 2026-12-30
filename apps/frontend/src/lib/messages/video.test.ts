@@ -1,9 +1,7 @@
 import { MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { messageDevice } from '../../test/messageDevice'
 import { planVideo, prepareVideo, readVideo, recordedSince, VideoError, type VideoFacts } from './video'
-import { convertVideo, readFacts } from './videoConvert'
-
-vi.mock('./videoConvert', () => ({ convertVideo: vi.fn(), readFacts: vi.fn() }))
 
 const facts = (over: Partial<VideoFacts> = {}): VideoFacts => ({
   bytes: 3_000_000,
@@ -59,34 +57,35 @@ describe('planVideo', () => {
 describe('a picked video', () => {
   const picked = () => new File(['video'], 'sea.mov', { type: 'video/quicktime' })
   const made = { file: new Blob(['mp4']), type: 'video/mp4', info: null, poster: null }
+  const { convertVideo, readVideo: readFacts } = messageDevice.files
   afterEach(() => vi.resetAllMocks())
 
   it('is looked into once, however many ask, and nothing is known of one that cannot be read', async () => {
     const file = picked()
-    vi.mocked(readFacts).mockResolvedValue(facts())
+    readFacts.mockResolvedValue(facts())
     expect(await Promise.all([readVideo(file), readVideo(file)])).toEqual([facts(), facts()])
     await readVideo(file)
     expect(readFacts).toHaveBeenCalledOnce()
 
-    vi.mocked(readFacts).mockRejectedValue(new Error('no such format'))
+    readFacts.mockRejectedValue(new Error('no such format'))
     await expect(readVideo(picked())).resolves.toBeNull()
   })
 
   it('is made ready once: a retry sends what was made before', async () => {
     const file = picked()
     const options = { onProgress: vi.fn(), signal: new AbortController().signal }
-    vi.mocked(readFacts).mockResolvedValue(facts())
-    vi.mocked(convertVideo).mockResolvedValue(made)
+    readFacts.mockResolvedValue(facts())
+    convertVideo.mockResolvedValue(made)
     expect(await prepareVideo(file, options)).toBe(made)
-    expect(vi.mocked(convertVideo).mock.calls).toEqual([[file, facts(), options]])
+    expect(convertVideo.mock.calls).toEqual([[file, facts(), options]])
     expect(await prepareVideo(file)).toBe(made)
     expect(convertVideo).toHaveBeenCalledOnce()
   })
 
   it('is tried again after it could not be made ready', async () => {
     const file = picked()
-    vi.mocked(readFacts).mockResolvedValue(null)
-    vi.mocked(convertVideo).mockRejectedValueOnce(new VideoError('videoTooLarge')).mockResolvedValue(made)
+    readFacts.mockResolvedValue(null)
+    convertVideo.mockRejectedValueOnce(new VideoError('videoTooLarge')).mockResolvedValue(made)
     await expect(prepareVideo(file)).rejects.toMatchObject({ problem: 'videoTooLarge' })
     expect(await prepareVideo(file)).toBe(made)
   })

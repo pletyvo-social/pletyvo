@@ -1,4 +1,4 @@
-import { platform, setPlatform } from '@pletyvo/api-client/platform'
+import { device } from '@pletyvo/api-client/test/device'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { startLiveNotifications } from './liveNotifications'
 import { onMessageEvent, type MessageEvent } from './messages/events'
@@ -14,19 +14,6 @@ vi.mock('./notifications', () => ({
   readElsewhere: vi.fn(() => Promise.resolve()),
   refreshCount: vi.fn(() => Promise.resolve()),
 }))
-
-/** A tab that is shown and hidden by `show`. */
-function tab() {
-  let shown = true
-  const listeners = new Set<() => void>()
-  return {
-    visible: { now: () => shown, onChange: (changed: () => void) => (listeners.add(changed), () => void listeners.delete(changed)) },
-    show: (now: boolean) => {
-      shown = now
-      for (const changed of listeners) changed()
-    },
-  }
-}
 
 describe('startLiveNotifications', () => {
   let stop = () => {}
@@ -75,40 +62,33 @@ describe('startLiveNotifications', () => {
   })
 
   it('asks for the count and the badges first, then opens the stream, at the start and when the tab comes back', async () => {
-    const { visible, show } = tab()
-    const before = platform()
-    setPlatform({ ...before, visible })
-    try {
-      const order: string[] = []
-      vi.mocked(refreshCount).mockImplementation(async () => void order.push('count'))
-      vi.mocked(refreshUnreadMessages).mockImplementation(async () => void order.push('badges'))
-      const fetch = vi.fn((_url: string, { signal }: RequestInit) => {
-        order.push('stream')
-        signal!.addEventListener('abort', () => order.push('closed'))
-        return Promise.resolve(new Response(new ReadableStream<Uint8Array>(), { status: 503 }))
-      })
-      vi.stubGlobal('fetch', fetch)
-      stop = startLiveNotifications()
-      expect(order).toEqual(['count', 'badges', 'stream'])
-      order.length = 0
-      show(false)
-      await vi.advanceTimersByTimeAsync(5 * 60_000)
-      // A hidden tab holds no stream and asks for nothing.
-      expect(order).toEqual(['closed'])
-      expect(notificationsChanged).not.toHaveBeenCalled()
-      order.length = 0
-      show(true)
-      expect(order).toEqual(['count', 'badges', 'stream'])
-      stop()
-      order.length = 0
-      show(false)
-      show(true)
-      await vi.advanceTimersByTimeAsync(5 * 60_000)
-      expect(order).toEqual([])
-      expect(notificationsChanged).not.toHaveBeenCalled()
-    } finally {
-      setPlatform(before)
-    }
+    const order: string[] = []
+    vi.mocked(refreshCount).mockImplementation(async () => void order.push('count'))
+    vi.mocked(refreshUnreadMessages).mockImplementation(async () => void order.push('badges'))
+    const fetch = vi.fn((_url: string, { signal }: RequestInit) => {
+      order.push('stream')
+      signal!.addEventListener('abort', () => order.push('closed'))
+      return Promise.resolve(new Response(new ReadableStream<Uint8Array>(), { status: 503 }))
+    })
+    vi.stubGlobal('fetch', fetch)
+    stop = startLiveNotifications()
+    expect(order).toEqual(['count', 'badges', 'stream'])
+    order.length = 0
+    device.show(false)
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    // A hidden tab holds no stream and asks for nothing.
+    expect(order).toEqual(['closed'])
+    expect(notificationsChanged).not.toHaveBeenCalled()
+    order.length = 0
+    device.show(true)
+    expect(order).toEqual(['count', 'badges', 'stream'])
+    stop()
+    order.length = 0
+    device.show(false)
+    device.show(true)
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(order).toEqual([])
+    expect(notificationsChanged).not.toHaveBeenCalled()
   })
 
   it('takes a line dismissed in another tab off the list, and reads one read there', async () => {

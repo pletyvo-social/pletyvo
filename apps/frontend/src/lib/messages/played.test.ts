@@ -1,4 +1,6 @@
+import { setPlatform } from '@pletyvo/api-client/platform'
 import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { device } from '@pletyvo/api-client/test/device'
 import { tokenFor } from '@pletyvo/api-client/test/session'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -11,6 +13,8 @@ const id = (ago: number, n = 0) => {
   return `${hex.slice(0, 8)}-${hex.slice(8)}-7000-8000-${String(n).padStart(12, '0')}`
 }
 const HOUR = 60 * 60 * 1000
+const KEY = 'pletyvo.playedRounds'
+const kept = () => JSON.parse(device.settings.get(KEY)!) as { ids: string[] }
 
 describe('played round videos', () => {
   beforeEach(() => {
@@ -27,8 +31,7 @@ describe('played round videos', () => {
 
   it('keeps the newest 500, older ones counting as played', () => {
     for (let n = 0; n < 502; n++) markPlayed(id(HOUR - n * 1000))
-    const kept = JSON.parse(localStorage.getItem('pletyvo.playedRounds')!) as { ids: string[] }
-    expect(kept.ids).toHaveLength(500)
+    expect(kept().ids).toHaveLength(500)
     expect(isPlayed(id(HOUR))).toBe(true)
     expect(isPlayed(id(HOUR - 300_000))).toBe(true)
     expect(isPlayed(id(0))).toBe(false)
@@ -36,20 +39,18 @@ describe('played round videos', () => {
 
   it('adds to what another tab has played', () => {
     markPlayed(id(HOUR))
-    const theirs = JSON.parse(localStorage.getItem('pletyvo.playedRounds')!) as { ids: string[] }
-    localStorage.setItem('pletyvo.playedRounds', JSON.stringify({ ...theirs, ids: [...theirs.ids, id(HOUR, 1)] }))
+    device.settings.set(KEY, JSON.stringify({ ...kept(), ids: [...kept().ids, id(HOUR, 1)] }))
     markPlayed(id(HOUR, 2))
     expect([0, 1, 2].map((n) => isPlayed(id(HOUR, n)))).toEqual([true, true, true])
   })
 
   it('knows all that was played while storage takes nothing more', () => {
     markPlayed(id(HOUR))
-    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new DOMException('full', 'QuotaExceededError')
-    })
+    const { settings } = device.platform
+    setPlatform({ ...device.platform, settings: { ...settings, set: () => undefined } })
     markPlayed(id(HOUR, 1))
     markPlayed(id(HOUR, 2))
-    full.mockRestore()
+    setPlatform(device.platform)
     expect([0, 1, 2].map((n) => isPlayed(id(HOUR, n)))).toEqual([true, true, true])
   })
 
@@ -67,11 +68,9 @@ describe('played round videos', () => {
     act(() => markPlayed(first))
     expect(shown).toEqual([true, false])
 
-    const theirs = JSON.parse(localStorage.getItem('pletyvo.playedRounds')!) as { ids: string[] }
-    localStorage.setItem('pletyvo.playedRounds', JSON.stringify({ ...theirs, ids: [...theirs.ids, second] }))
-    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'pletyvo.theme' })))
+    act(() => device.otherTab.keeps('pletyvo.theme', 'dark'))
     expect(shown).toEqual([true, false])
-    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'pletyvo.playedRounds' })))
+    act(() => device.otherTab.keeps(KEY, JSON.stringify({ ...kept(), ids: [...kept().ids, second] })))
     expect(shown).toEqual([true, true])
     act(() => root.unmount())
   })
@@ -82,14 +81,14 @@ describe('played round videos', () => {
     signedIn({ accessToken: tokenFor('taras'), expiresIn: 900 })
     expect(isPlayed(id(HOUR))).toBe(false)
     markPlayed(id(HOUR, 1))
-    expect((JSON.parse(localStorage.getItem('pletyvo.playedRounds')!) as { ids: string[] }).ids).toEqual([id(HOUR, 1)])
+    expect(kept().ids).toEqual([id(HOUR, 1)])
   })
 
   it('leaves nothing behind on sign-out, and survives broken storage', () => {
     markPlayed(id(HOUR))
     clearSession()
-    expect(localStorage.getItem('pletyvo.playedRounds')).toBeNull()
-    localStorage.setItem('pletyvo.playedRounds', '{')
+    expect(device.settings.has(KEY)).toBe(false)
+    device.settings.set(KEY, '{')
     expect(isPlayed(id(HOUR))).toBe(false)
   })
 })

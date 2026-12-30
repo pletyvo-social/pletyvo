@@ -17,7 +17,7 @@ afterEach(() => vi.unstubAllGlobals())
 /** The app as a page load starts it: nothing is known yet. */
 async function pageLoad() {
   vi.resetModules()
-  await import('../test/platform')
+  await import('@pletyvo/api-client/test/device')
   return { ...(await import('./instance')), ...(await import('@pletyvo/api-client/session')) }
 }
 const answering = (body: object) => {

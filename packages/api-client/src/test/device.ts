@@ -44,9 +44,14 @@ export function testDevice() {
     visit: kept(visit),
     alone: aloneHere(),
     hold: async () => () => undefined,
+    // Whoever else listens, as after `vi.resetModules()`, is another tab.
     tabs: (name, heard) => {
-      listening.add({ name, heard })
-      return (message) => void said.push({ name, message })
+      const me = { name, heard }
+      listening.add(me)
+      return (message) => {
+        said.push({ name, message })
+        for (const other of listening) if (other !== me && other.name === name) setTimeout(() => other.heard(message))
+      }
     },
     visible: {
       now: () => shown,

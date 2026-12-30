@@ -1,10 +1,10 @@
 import { api, upload } from '@pletyvo/api-client/api'
-import { platform, setPlatform } from '@pletyvo/api-client/platform'
+import { setPlatform } from '@pletyvo/api-client/platform'
 import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { device } from '@pletyvo/api-client/test/device'
 import { tokenFor } from '@pletyvo/api-client/test/session'
 import { uploadToStorage } from '@pletyvo/api-client/uploads'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { sentFiles } from '../test/upload'
 import { loadInstance } from './instance'
 import { startLiveNotifications } from './liveNotifications'
 import { stickerImage } from './stickers'
@@ -13,17 +13,17 @@ import { stickerImage } from './stickers'
  * The phone app talks to the server the person picked, by its address; a
  * page only to the one it came from.
  */
-const browser = platform()
 let server = 'https://a.example'
 
 beforeEach(() => {
   server = 'https://a.example'
-  setPlatform({ ...browser, server: () => server })
+  setPlatform({ ...device.platform, server: () => server })
   signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
 })
 afterEach(() => {
   clearSession()
-  setPlatform(browser)
+  setPlatform(device.platform)
+  device.reset()
   vi.unstubAllGlobals()
 })
 
@@ -51,11 +51,10 @@ describe('a server at an address of its own', () => {
   })
 
   it('is where files go, also to the storage it keeps itself', async () => {
-    const files = sentFiles()
     answering(() => ({ path: 'uploads/1', url: 'https://a.example/api/v1/uploads/file?token=t', headers: {} }))
     void upload('/media', new FormData()).catch(() => undefined)
     void uploadToStorage(new File(['x'], 'x.jpg', { type: 'image/jpeg' }), { onProgress: () => undefined, signal: new AbortController().signal }).catch(() => undefined)
-    await vi.waitFor(() => expect(files.map((file) => file.url).sort()).toEqual(['https://a.example/api/v1/media', 'https://a.example/api/v1/uploads/file?token=t']))
+    await vi.waitFor(() => expect(device.files.map((file) => file.url).sort()).toEqual(['https://a.example/api/v1/media', 'https://a.example/api/v1/uploads/file?token=t']))
   })
 
   it('has the pictures of its own stickers', () => {

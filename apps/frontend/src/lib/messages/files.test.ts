@@ -1,8 +1,9 @@
 import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { device } from '@pletyvo/api-client/test/device'
 import { tokenFor } from '@pletyvo/api-client/test/session'
 import { type AttachmentRef, decryptFile, fromBase64Url, MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { sentFiles } from '../../test/upload'
+import '../../test/messageDevice'
 import {
   baseType,
   isInlineImage,
@@ -17,10 +18,6 @@ import {
   videoInfo,
   videoType,
 } from './files'
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
 
 describe('pickProblem', () => {
   it('refuses more than 10 files, or one over 25 MiB, before anything is encrypted', () => {
@@ -43,13 +40,17 @@ describe('sealAndUpload', () => {
   const plain = new TextEncoder().encode('слайди з конференції')
   const start = (options: Parameters<typeof sealAndUpload>[3] = {}) => {
     signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
-    return { files: sentFiles(), answered: sealAndUpload('/conversations/c1', new Blob([plain]), { name: 'slides.pdf', type: 'application/pdf' }, options) }
+    return sealAndUpload('/conversations/c1', new Blob([plain]), { name: 'slides.pdf', type: 'application/pdf' }, options)
   }
-  afterEach(() => clearSession())
+  const { files } = device
+  afterEach(() => {
+    device.reset()
+    clearSession()
+  })
 
   it('uploads only what the key in the ref opens, and says how much went', async () => {
     const onProgress = vi.fn()
-    const { files, answered } = start({ onProgress })
+    const answered = start({ onProgress })
     await vi.waitFor(() => expect(files).toHaveLength(1))
     expect(files[0].url).toBe('/api/v1/conversations/c1/attachments')
     const sealed = (files[0].body as FormData).get('file') as File
@@ -67,7 +68,7 @@ describe('sealAndUpload', () => {
 
   it('stops when told to', async () => {
     const stop = new AbortController()
-    const { files, answered } = start({ signal: stop.signal })
+    const answered = start({ signal: stop.signal })
     await vi.waitFor(() => expect(files).toHaveLength(1))
     stop.abort()
     await expect(answered).rejects.toMatchObject({ name: 'AbortError' })

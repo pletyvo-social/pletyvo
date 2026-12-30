@@ -1,7 +1,8 @@
+import { device } from '@pletyvo/api-client/test/device'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type EmojiEntry, isReactionEmoji, QUICK_REACTIONS, readRecentEmoji, readTone, rememberEmoji, saveTone, searchEmoji, toned } from './emoji'
 
-afterEach(() => localStorage.clear())
+afterEach(() => device.reset())
 
 describe('isReactionEmoji', () => {
   it.each(['👍', '❤️', '🏳️‍🌈', '👩🏽‍❤️‍💋‍👨🏿'])('takes %s', (emoji) => expect(isReactionEmoji(emoji)).toBe(true))
@@ -47,12 +48,12 @@ describe('recent emoji', () => {
   })
 
   it('reads nothing from broken storage', () => {
-    localStorage.setItem('k', '{')
+    device.settings.set('k', '{')
     expect(readRecentEmoji('k')).toEqual([])
   })
 
   it('reads only emoji from storage: no text, several emoji or a custom shortcode', () => {
-    localStorage.setItem('k', JSON.stringify(['🔥', 'nice', '👍👍', ':blob:', '', 7, null, ['👍'], '👍🏽']))
+    device.settings.set('k', JSON.stringify(['🔥', 'nice', '👍👍', ':blob:', '', 7, null, ['👍'], '👍🏽']))
     expect(readRecentEmoji('k')).toEqual(['🔥', '👍🏽'])
   })
 })
