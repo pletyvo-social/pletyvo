@@ -1,21 +1,14 @@
-import { useEffect, useState } from 'react'
 import { api } from './api'
 import type { Post } from './posts'
+import { type ListCopy, useList } from './query/useList'
 import type { Page } from './views'
 
 const PAGE_SIZE = 20
 
-type State = {
-  key: string
+export type PostStream = Pick<ListCopy<Post>, 'more'> & {
   status: 'loading' | 'ready' | 'failed'
   error?: unknown
   posts: Post[]
-  cursor: string | null
-  /** The next, older page: none left (`done`), loading, or failed. */
-  more: 'idle' | 'loading' | 'failed' | 'done'
-}
-
-export type PostStream = Omit<State, 'key' | 'cursor'> & {
   retry: () => void
   loadMore: () => void
   /** A new post, on top (on a group's wall, below its pinned one). */
@@ -65,65 +58,38 @@ export function withPinChange(posts: Post[], post: Post): Post[] {
  * pinned post.
  */
 export function usePosts(path: string, { pinnedFirst = false }: { pinnedFirst?: boolean } = {}): PostStream {
-  const [attempt, setAttempt] = useState(0)
-  const key = `${path}#${attempt}`
-  const [state, setState] = useState<State | null>(null)
-
-  useEffect(() => {
-    let live = true
-    api<Page<Post>>(`${path}?limit=${PAGE_SIZE}`).then(
-      (page) => {
-        if (live) setState({ key, status: 'ready', posts: page.items, cursor: page.nextCursor, more: page.nextCursor ? 'idle' : 'done' })
-      },
-      (error: unknown) => {
-        if (live) setState({ key, status: 'failed', error, posts: [], cursor: null, more: 'idle' })
-      },
-    )
-    return () => {
-      live = false
-    }
-  }, [path, key])
-
-  const current: State = state?.key === key ? state : { key, status: 'loading', posts: [], cursor: null, more: 'idle' }
-  const change = (next: (s: State) => State) => setState((s) => (s?.key === key ? next(s) : s))
-
-  function loadMore() {
-    const cursor = current.cursor
-    if (current.status !== 'ready' || !cursor || current.more === 'loading') return
-    change((s) => ({ ...s, more: 'loading' }))
-    api<Page<Post>>(`${path}?limit=${PAGE_SIZE}&cursor=${cursor}`).then(
-      (page) =>
-        change((s) => ({
-          ...s,
-          posts: [...s.posts, ...page.items.filter((p) => !s.posts.some((q) => q.id === p.id))],
-          cursor: page.nextCursor,
-          more: page.nextCursor ? 'idle' : 'done',
-        })),
-      () => change((s) => ({ ...s, more: 'failed' })),
-    )
-  }
+  const firstPage = `${path}?limit=${PAGE_SIZE}`
+  const { loaded, now, restart, loadMore, edit, merge } = useList<Post>(['posts', path], {
+    first: () => api<Page<Post>>(firstPage),
+    next: (cursor) => api<Page<Post>>(`${firstPage}&cursor=${cursor}`),
+    idOf: (post) => post.id,
+  })
 
   async function refresh(): Promise<Post[]> {
-    if (current.status !== 'ready') return []
+    if (!now()) return []
+    let fresh: Post[] = []
     try {
-      const page = await api<Page<Post>>(`${path}?limit=${PAGE_SIZE}`)
-      const known = new Set(current.posts.map((post) => post.id))
-      change((s) => ({ ...s, posts: withFreshPage(s.posts, page.items) }))
-      return page.items.filter((post) => !known.has(post.id))
+      await merge(api<Page<Post>>(firstPage), (list, page) => {
+        const known = new Set(list.items.map((post) => post.id))
+        fresh = page.items.filter((post) => !known.has(post.id))
+        return { ...list, items: withFreshPage(list.items, page.items) }
+      })
     } catch {
       // Offline: the posts shown stay.
-      return []
     }
+    return fresh
   }
 
-  const { key: _key, cursor: _cursor, ...shown } = current
   return {
-    ...shown,
-    retry: () => setAttempt((n) => n + 1),
+    status: loaded.status,
+    ...(loaded.status === 'failed' && { error: loaded.error }),
+    posts: loaded.status === 'ready' ? loaded.data.items : [],
+    more: loaded.status === 'ready' ? loaded.data.more : 'idle',
+    retry: restart,
     loadMore,
     refresh,
-    add: (post) => change((s) => ({ ...s, posts: withNewPost(s.posts, post, pinnedFirst) })),
-    remove: (post) => change((s) => ({ ...s, posts: s.posts.filter((p) => p.id !== post.id) })),
-    pinChanged: (post) => change((s) => ({ ...s, posts: withPinChange(s.posts, post) })),
+    add: (post) => edit((posts) => withNewPost(posts, post, pinnedFirst)),
+    remove: (post) => edit((posts) => posts.filter((shown) => shown.id !== post.id)),
+    pinChanged: (post) => edit((posts) => withPinChange(posts, post)),
   }
 }

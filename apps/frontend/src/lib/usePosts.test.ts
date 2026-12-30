@@ -152,6 +152,17 @@ describe('usePosts', () => {
     expect(shown().sort()).toEqual(['a', 'b', 'c'])
   })
 
+  it('doesn’t bring back a post deleted while refresh() reads', async () => {
+    open('/feed')
+    await server.answer('/feed?limit=20', page(['b', 'a']))
+    const fresh = await refreshed(async () => {
+      act(() => stream.remove(post('b')))
+      await server.answer('/feed?limit=20', page(['c', 'b', 'a']))
+    })
+    expect(shown()).toEqual(['c', 'a'])
+    expect(fresh).toEqual(['c'])
+  })
+
   it('puts a new post below the pinned one on a group’s wall, and moves the pin', async () => {
     open('/walls/g1/posts', true)
     await server.answer('/walls/g1/posts?limit=20', { items: [on('a', 'g1', true), on('b', 'g1')], nextCursor: null })
