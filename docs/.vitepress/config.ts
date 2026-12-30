@@ -88,6 +88,15 @@ function guideSidebar(prefix: string, uk: boolean): DefaultTheme.SidebarItem[] {
       ],
     },
     {
+      text: uk ? 'Рішення' : 'Decisions',
+      items: [
+        {
+          text: uk ? '1. TanStack Query, Zustand і спільні пакети' : '1. TanStack Query, Zustand and shared packages',
+          link: `${prefix}adr/0001-shared-data-layer`,
+        },
+      ],
+    },
+    {
       text: uk ? 'Власний сервер' : 'Running your own server',
       items: [
         { text: (uk ? 'Огляд' : 'Overview') + en, link: `${selfHosting}` },

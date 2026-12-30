@@ -240,7 +240,7 @@ What goes between the servers is in [How two servers talk](./federation#group-ch
 
 ## What the apps share
 
-What the web app does beside showing its pages is in packages, so that a phone app can use the same code. An app takes them as TypeScript source and builds them itself.
+What the web app does beside showing its pages is in packages, so that a phone app can use the same code. An app takes them as TypeScript source and builds them itself. Why it was done this way is in [decision 1](../adr/0001-shared-data-layer.md).
 
 | Package | What it holds |
 | --- | --- |
