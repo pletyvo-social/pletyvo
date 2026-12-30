@@ -1,0 +1,59 @@
+import i18n from 'i18next'
+import { api, ApiError } from './api'
+import { platform } from './platform'
+
+/*
+ * Photos and videos of new posts go straight to the server's storage (S3,
+ * or the server itself when it keeps files on its own disk), through a link
+ * asked for each file; the post then names them. Other pictures go through
+ * `POST /media` (media.ts).
+ */
+
+export const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm']
+
+/** Types some systems don't know, or call otherwise, by the file's extension. */
+const BY_EXTENSION: Record<string, string> = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' }
+
+/** The file's type as the server names it. */
+export function typeOfFile(file: File): string {
+  const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
+  return !file.type || file.type === 'video/x-m4v' ? (BY_EXTENSION[extension] ?? file.type) : file.type
+}
+
+/** `UploadLink`, as the backend serves it. */
+type UploadLink = { path: string; url: string; headers: Record<string, string> }
+
+/** A server that keeps files itself takes them here: with the rest of the API. */
+const OWN_PATH = '/api/v1/uploads/file'
+
+function addressOf(url: string): string {
+  const { pathname, search } = new URL(url)
+  return pathname === OWN_PATH ? platform().server() + pathname + search : url
+}
+
+/**
+ * Uploads a file of a new post; its path, for `uploads` of the post.
+ * `onProgress` gets how much of it went, 0 to 1. `signal` stops it,
+ * rejecting with an `AbortError`.
+ */
+export async function uploadToStorage(
+  file: File,
+  { onProgress, signal }: { onProgress: (part: number) => void; signal: AbortSignal },
+): Promise<string> {
+  const link = await api<UploadLink>('/uploads', { method: 'POST', body: { type: typeOfFile(file), size: file.size } })
+  const failed = (status: number) => new ApiError(status, 'UPLOAD_FAILED', i18n.t('composer.errors.upload', { name: file.name }))
+  const answer = await platform()
+    .upload({
+      method: 'PUT',
+      url: addressOf(link.url),
+      headers: link.headers,
+      body: file,
+      onProgress: (sent, total) => onProgress(total ? sent / total : 0),
+      signal,
+    })
+    .catch((error: unknown) => {
+      throw signal.aborted ? error : failed(0)
+    })
+  if (!answer.ok) throw failed(answer.status)
+  return link.path
+}

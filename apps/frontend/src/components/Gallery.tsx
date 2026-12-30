@@ -1,6 +1,6 @@
+import type { Image } from '@pletyvo/types'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Image } from '../lib/views'
 import { type PhotoAbout, PhotoViewer, type PhotoViewing } from './PhotoViewer'
 import { VideoTile } from './VideoTile'
 import styles from './Gallery.module.css'

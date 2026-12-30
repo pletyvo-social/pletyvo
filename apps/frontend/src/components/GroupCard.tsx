@@ -1,10 +1,11 @@
+import { ApiError, errorText } from '@pletyvo/api-client/api'
+import { joinGroup, leaveGroup, readGroup, topicHref } from '@pletyvo/core/groups'
+import { ACCENT_TOKEN, initialOf } from '@pletyvo/core/myProfile'
+import { avatarColorOf } from '@pletyvo/core/views'
+import type { GroupRole, GroupSummary, GroupView, Membership } from '@pletyvo/types'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import { api, ApiError, errorText } from '../lib/api'
-import { joinGroup, leaveGroup, topicHref } from '../lib/groups'
-import { ACCENT_TOKEN, initialOf } from '../lib/myProfile'
-import { avatarColorOf, type GroupRole, type GroupSummary, type GroupView, type Membership } from '../lib/views'
 import { Avatar } from './Avatar'
 import { Button } from './Button'
 import coverStyles from './CoverPattern.module.css'
@@ -61,7 +62,7 @@ export function GroupCard({ group: initial, onChange }: Props) {
       // A list with an onChange reloads itself and drops this card, so the read would be wasted.
       if (!onChange && next?.status === 'active' && status !== 'active') {
         try {
-          const fresh = await api<GroupView>(`/groups/${encodeURIComponent(group.slug)}`)
+          const fresh = await readGroup(group.slug)
           setGroup(fromView(fresh))
         } catch {
           // The join worked; the count catches up on the next load.
@@ -71,7 +72,7 @@ export function GroupCard({ group: initial, onChange }: Props) {
       // A request approved or an invitation taken back meanwhile: read the group as it is now, so a retry is not the same mistake.
       if (failure instanceof ApiError && (failure.code === 'MEMBERSHIP_CHANGED' || failure.code === 'NOT_A_MEMBER')) {
         try {
-          const fresh = await api<GroupView>(`/groups/${encodeURIComponent(group.slug)}`)
+          const fresh = await readGroup(group.slug)
           setGroup(fromView(fresh))
           // The card shows the group as it is now: the error's advice to reload no longer applies.
           setError('')

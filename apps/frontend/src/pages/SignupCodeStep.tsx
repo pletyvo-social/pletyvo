@@ -1,11 +1,11 @@
+import { ApiError, errorText, resendSignupCode, signIn } from '@pletyvo/api-client/api'
+import { clearPendingSignup, digitsOnly, signupErrorAction, type PendingSignup } from '@pletyvo/api-client/pendingSignup'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Button } from '../components/Button'
 import { Captcha } from '../components/Captcha'
 import { Card } from '../components/Card'
 import { TextField } from '../components/TextField'
-import { ApiError, errorText, resendSignupCode, signIn } from '../lib/api'
-import { clearPendingSignup, digitsOnly, signupErrorAction, type PendingSignup } from '../lib/pendingSignup'
 import { useCaptcha } from '../lib/useCaptcha'
 import styles from './AuthPage.module.css'
 

@@ -1,10 +1,10 @@
+import type { ChatRow, Shown } from '@pletyvo/core/messages/chatThread'
+import { formatDaySeparator } from '@pletyvo/core/time'
 import { Fragment, type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/Icon'
-import type { ChatRow, Shown } from '../../lib/messages/chatThread'
 import { isSoundComing, setCorner } from '../../lib/messages/playback'
-import { formatDaySeparator } from '../../lib/time'
 import styles from './Messages.module.css'
 import { focusThread } from './threadFocus'
 

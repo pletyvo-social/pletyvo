@@ -1,6 +1,6 @@
 # Module architecture
 
-This page describes the backend in `apps/backend`: its NestJS modules, what each one owns, and how they depend on each other. The source is the authority: `src/app.module.ts` lists the modules, and each module's `*.module.ts` says what it imports and exports.
+This page describes the backend in `apps/backend`: its NestJS modules, what each one owns, and how they depend on each other. The web app's logic, which lives in packages, is in [What the apps share](#what-the-apps-share). The source is the authority: `src/app.module.ts` lists the modules, and each module's `*.module.ts` says what it imports and exports.
 
 ## Two faces of one server
 
@@ -237,6 +237,30 @@ Encrypted files are stored by `OpaqueFiles` (`src/media`) under `e2ee/`, at a ra
 - **Cleanup.** A job deletes expired messages every minute, with their files and the old chat keys nothing needs any more.
 
 What goes between the servers is in [How two servers talk](./federation#group-chats).
+
+## What the apps share
+
+What the web app does beside showing its pages is in packages, so that a phone app can use the same code. An app takes them as TypeScript source and builds them itself. Why it was done this way is in [decision 1](../adr/0001-shared-data-layer.md).
+
+| Package | What it holds |
+| --- | --- |
+| `@pletyvo/types` | What the client API sends and takes (`docs/openapi.yaml`), as the apps read it. Types only. |
+| `@pletyvo/i18n` | The words of the interface in English and Ukrainian, and the settings of i18next each app starts with. |
+| `@pletyvo/api-client` | Requests (an `ApiError` carries the backend's `errorCode`), the session and its renewal, uploads, the live stream. |
+| `@pletyvo/core` | The server's data as React hooks, the app's own state, encrypted messages on the device, limits and wording. |
+| `@pletyvo/e2ee` | The encryption itself ([above](#encrypted-messages)). |
+
+**The device.** The packages use nothing that only a browser page has: their linter refuses `window`, `document`, `localStorage` and the like. Each app hands in what its device does, once, as it starts. `setPlatform()` in `@pletyvo/api-client/platform` takes the server's address, where settings are kept, uploads with their progress, taking turns between tabs, and whether the app is in view. `setMessagePlatform()` in `@pletyvo/core/messages/platform` takes where the keys of encrypted messages are kept, and how their files are encrypted, previewed and converted. The browser's are handed in by `apps/frontend/src/platform.ts`; tests have devices of their own (`src/test` in both packages).
+
+**The server's data** is read with [TanStack Query](https://tanstack.com/query): one thing with `useResource`, a list with `usePaged` or `usePosts`. Its rules are in `packages/core/src/query`:
+
+- Each sign-in has a query client of its own, and every key starts with the server's address. What was read for one account never shows for another.
+- Nothing is read again by itself: not when the app comes back into view, not back online, not after a failure. A screen reads what it shows as it opens. After that, what the person does and the events of the live stream change the copy.
+- A list is one query, with pages of our own. Refreshing the feed or a wall reads the first page and keeps the older posts. TanStack's `useInfiniteQuery` would read every page again, and would lose a change made while a page loads.
+- A write is a plain call to the API, which then changes the loaded copy.
+- Decrypted text is never in a query. A conversation keeps it in its own state, in memory only.
+
+**The app's own state** (open conversations, drafts, whether messages are on) is in [Zustand](https://zustand.docs.pmnd.rs) stores. Signing out empties them.
 
 ## Where new features go
 

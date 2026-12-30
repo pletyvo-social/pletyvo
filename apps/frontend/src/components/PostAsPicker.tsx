@@ -1,8 +1,8 @@
+import type { Identity } from '@pletyvo/core/personas'
+import { actorName } from '@pletyvo/core/views'
 import { type KeyboardEvent, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
-import type { Identity } from '../lib/personas'
-import { actorName } from '../lib/views'
 import { ActorAvatar } from './ActorAvatar'
 import styles from './PostAsPicker.module.css'
 

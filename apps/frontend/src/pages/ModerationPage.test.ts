@@ -1,13 +1,12 @@
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
+import { MyProfileContext, type MyProfile, type MyProfileStore } from '@pletyvo/core/myProfile'
+import type { ActorSummary, ModeratedUser } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import type { ModeratedUser } from '../lib/moderation'
-import { MyProfileContext, type MyProfile, type MyProfileStore } from '../lib/myProfile'
-import { clearSession, signedIn } from '../lib/session'
-import type { ActorSummary } from '../lib/views'
-import { tokenFor } from '../test/session'
 import { ModerationPage } from './ModerationPage'
 
 // React's act() outside a test renderer.
@@ -179,7 +178,6 @@ describe('ModerationPage', () => {
     expect(alerts.map((alert) => dialog.contains(alert))).toEqual([true])
   })
 })
-
 
 describe('ModerationPage tabs', () => {
   const tab = (name: string) => [...container.querySelectorAll('nav a')].find((a) => a.textContent === name)!

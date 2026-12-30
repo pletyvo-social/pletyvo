@@ -1,4 +1,8 @@
-import { useState } from 'react'
+import { ApiError, errorText } from '@pletyvo/api-client/api'
+import { useListAt } from '@pletyvo/core/query/useList'
+import { useResource } from '@pletyvo/core/useResource'
+import { actorName, serverOf } from '@pletyvo/core/views'
+import type { GroupView, MemberView } from '@pletyvo/types'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
 import { ActorLink } from '../components/ActorLink'
@@ -8,18 +12,10 @@ import { Card } from '../components/Card'
 import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { VerifiedBadge } from '../components/VerifiedBadge'
-import { api, ApiError, errorText } from '../lib/api'
-import { useResource } from '../lib/useResource'
-import { actorName, serverOf, type GroupView, type MemberView, type Page } from '../lib/views'
 import page from './Page.module.css'
 import styles from './GroupMembersPage.module.css'
 
 const PAGE_SIZE = 50
-
-function uniqueByActor(members: MemberView[]): MemberView[] {
-  const seen = new Set<string>()
-  return members.filter((m) => !seen.has(m.actor.id) && !!seen.add(m.actor.id))
-}
 
 /** Everyone in a group, in the order they joined. */
 export function GroupMembersPage() {
@@ -27,34 +23,14 @@ export function GroupMembersPage() {
   const { slug = '' } = useParams()
   const path = encodeURIComponent(slug)
   const group = useResource<GroupView>(`/groups/${path}`)
-  const first = useResource<Page<MemberView>>(`/groups/${path}/members?status=active&limit=${PAGE_SIZE}`)
-  const [more, setMore] = useState<{ items: MemberView[]; cursor: string | null } | null>(null)
-  const [loadingMore, setLoadingMore] = useState(false)
-  const [moreError, setMoreError] = useState('')
+  // By the person: one who left and joined again between the pages has another membership.
+  const { loaded, restart, loadMore } = useListAt<MemberView>(
+    `/groups/${path}/members?status=active&limit=${PAGE_SIZE}`,
+    (member) => member.actor.id,
+  )
+  const members = loaded.status === 'ready' ? loaded.data : null
 
   const name = group.loaded.status === 'ready' ? group.loaded.data.name : slug
-  const { loaded } = first
-  // A member who left and rejoined between pages comes back on a later page:
-  // keep the first row.
-  const items = loaded.status === 'ready' ? uniqueByActor([...loaded.data.items, ...(more?.items ?? [])]) : []
-  const cursor = more ? more.cursor : loaded.status === 'ready' ? loaded.data.nextCursor : null
-
-  async function loadMore() {
-    if (!cursor || loadingMore) return
-    setLoadingMore(true)
-    setMoreError('')
-    try {
-      const next = await api<Page<MemberView>>(
-        `/groups/${path}/members?status=active&limit=${PAGE_SIZE}&cursor=${encodeURIComponent(cursor)}`,
-      )
-      setMore((m) => ({ items: [...(m?.items ?? []), ...next.items], cursor: next.nextCursor }))
-    } catch (failure) {
-      setMoreError(errorText(failure))
-    } finally {
-      setLoadingMore(false)
-    }
-  }
-
   const joinedOn = (iso: string) =>
     new Date(iso).toLocaleDateString(i18n.resolvedLanguage, { day: 'numeric', month: 'long', year: 'numeric' })
 
@@ -78,12 +54,12 @@ export function GroupMembersPage() {
         <LoadState
           failed={loaded.status === 'failed'}
           message={loaded.status === 'failed' ? errorText(loaded.error) : undefined}
-          onRetry={first.retry}
+          onRetry={restart}
         />
       ) : (
         <Card padded={false}>
           <ul className={styles.list}>
-            {items.map((m) => (
+            {loaded.data.items.map((m) => (
               <li key={m.actor.id} className={styles.row}>
                 <ActorLink actor={m.actor} className={styles.avatarLink} title={actorName(m.actor)}>
                   <ActorAvatar actor={m.actor} size={44} />
@@ -106,13 +82,13 @@ export function GroupMembersPage() {
           </ul>
         </Card>
       )}
-      {moreError && (
+      {members?.more === 'failed' && (
         <p role="alert" className={styles.error}>
-          {moreError}
+          {errorText(members.moreError)}
         </p>
       )}
-      {loaded.status === 'ready' && cursor && (
-        <Button variant="secondary" className={styles.more} disabled={loadingMore} onClick={() => void loadMore()}>
+      {members?.cursor && (
+        <Button variant="secondary" className={styles.more} disabled={members.more === 'loading'} onClick={loadMore}>
           {t('groupList.more')}
         </Button>
       )}

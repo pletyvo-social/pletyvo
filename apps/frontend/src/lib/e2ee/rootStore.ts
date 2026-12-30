@@ -1,3 +1,5 @@
+import type { DeviceRoot, RootStore } from '@pletyvo/core/messages/platform'
+
 /*
  * The root secret of a person's encrypted messages, kept on this device:
  * in IndexedDB, sealed with AES-GCM under a key of this browser's that can't
@@ -10,18 +12,6 @@
 
 const DB_NAME = 'pletyvo-e2ee'
 const STORE = 'roots'
-
-/** What this device holds for one account. */
-export type DeviceRoot = {
-  actor: string
-  keyVersion: number
-  root: Uint8Array
-  /**
-   * The person typed part of the recovery key back. Until then the key may
-   * be lost: the app makes a new one and shows it again.
-   */
-  recoveryConfirmed: boolean
-}
 
 type Stored = {
   actor: string
@@ -65,7 +55,7 @@ async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
 }
 
 /** Keeps `root` for `actor`, sealed under a new key of this browser's. */
-export async function writeRoot({ actor, keyVersion, root, recoveryConfirmed }: DeviceRoot): Promise<void> {
+async function write({ actor, keyVersion, root, recoveryConfirmed }: DeviceRoot): Promise<void> {
   const wrapKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const sealed = await crypto.subtle.encrypt(
@@ -81,7 +71,7 @@ export async function writeRoot({ actor, keyVersion, root, recoveryConfirmed }: 
  * The root this device keeps for `actor`, or null. One that no longer
  * opens (the browser's key is gone) is removed and counts as none.
  */
-export async function readRoot(actor: string): Promise<DeviceRoot | null> {
+async function read(actor: string): Promise<DeviceRoot | null> {
   const stored = (await run<Stored | undefined>('readonly', (store) => store.get(actor))) ?? undefined
   if (!stored) return null
   try {
@@ -92,13 +82,12 @@ export async function readRoot(actor: string): Promise<DeviceRoot | null> {
     )
     return { actor, keyVersion: stored.keyVersion, root: new Uint8Array(root), recoveryConfirmed: stored.recoveryConfirmed }
   } catch {
-    await removeRoot(actor)
+    await remove(actor)
     return null
   }
 }
 
-/** Notes that the person typed the recovery key of `keyVersion` back. */
-export async function confirmRecovery(actor: string, keyVersion: number, confirmed = true): Promise<void> {
+async function confirm(actor: string, keyVersion: number, confirmed: boolean): Promise<void> {
   await run('readwrite', (store) => {
     const get = store.get(actor)
     get.onsuccess = () => {
@@ -108,17 +97,17 @@ export async function confirmRecovery(actor: string, keyVersion: number, confirm
   })
 }
 
-export async function removeRoot(actor: string): Promise<void> {
+async function remove(actor: string): Promise<void> {
   await run('readwrite', (store) => store.delete(actor))
 }
 
-/** Every account's root but `actor`'s: this device is someone else's now. */
-export async function removeOtherRoots(actor: string): Promise<void> {
+async function removeOthers(actor: string): Promise<void> {
   const actors = (await run<IDBValidKey[]>('readonly', (store) => store.getAllKeys())) ?? []
-  for (const other of actors) if (other !== actor) await removeRoot(String(other))
+  for (const other of actors) if (other !== actor) await remove(String(other))
 }
 
-/** Every root on this device: a sign-out. */
-export async function removeAllRoots(): Promise<void> {
+async function removeAll(): Promise<void> {
   await run('readwrite', (store) => store.clear())
 }
+
+export const rootStore: RootStore = { read, write, confirm, remove, removeOthers, removeAll }

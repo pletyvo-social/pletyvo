@@ -1,5 +1,5 @@
+import { useLoadedInstance } from '@pletyvo/core/instance'
 import { Trans, useTranslation } from 'react-i18next'
-import { useLoadedInstance } from '../lib/instance'
 import page from '../pages/Page.module.css'
 import { Card, CardTitle } from './Card'
 import { RulesLink } from './RulesLink'

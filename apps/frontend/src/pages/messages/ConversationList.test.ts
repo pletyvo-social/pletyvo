@@ -1,11 +1,11 @@
+import type { Device } from '@pletyvo/core/e2ee/device'
+import { MyProfileContext, type MyProfile, type MyProfileStore } from '@pletyvo/core/myProfile'
+import type { Conversation } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
-import type { Device } from '../../lib/e2ee/device'
-import type { Conversation } from '../../lib/messages/api'
-import { MyProfileContext, type MyProfile, type MyProfileStore } from '../../lib/myProfile'
 import { ConversationList } from './ConversationList'
 
 declare global {
@@ -14,10 +14,10 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const { items, previews } = vi.hoisted(() => ({ items: { now: [] as unknown[] }, previews: { now: new Map<string, unknown>() } }))
-vi.mock('../../lib/messages/conversations', () => ({
+vi.mock('@pletyvo/core/messages/conversations', () => ({
   useConversations: () => ({ status: 'ready', items: items.now, more: 'done', retry: () => {}, loadMore: () => {} }),
 }))
-vi.mock('../../lib/messages/previews', () => ({ usePreviews: () => previews.now, wantPreview: () => {} }))
+vi.mock('@pletyvo/core/messages/previews', () => ({ usePreviews: () => previews.now, wantPreview: () => {} }))
 
 const conversation = (state: Conversation['state']) =>
   ({

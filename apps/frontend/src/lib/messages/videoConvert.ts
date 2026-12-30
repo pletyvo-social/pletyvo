@@ -1,3 +1,6 @@
+import { typeOfFile } from '@pletyvo/api-client/uploads'
+import { baseType, isRound, PREVIEW_PX, videoType } from '@pletyvo/core/messages/files'
+import { AUDIO_BITS, COPIED_AUDIO_BITS, planVideo, type ReadyVideo, VideoError, type VideoFacts } from '@pletyvo/core/messages/video'
 import { MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import {
   BlobSource,
@@ -19,14 +22,11 @@ import {
   Quality,
   WEBM,
 } from 'mediabunny'
-import { typeOfFile } from '../uploads'
-import { baseType, isRound, PREVIEW_PX, videoType } from './files'
-import { AUDIO_BITS, COPIED_AUDIO_BITS, planVideo, type ReadyVideo, VideoError, type VideoFacts } from './video'
 
 /*
  * Reads videos and makes them smaller on the device, with the browser's own
- * encoders (WebCodecs), through Mediabunny: a chunk of its own, loaded by
- * ./video.ts with the first video.
+ * encoders (WebCodecs), through Mediabunny: a chunk of its own, loaded with
+ * the first video (../../platform.ts).
  */
 
 const open = (file: Blob) => new Input({ formats: [MP4, QTFF, WEBM, MATROSKA], source: new BlobSource(file) })

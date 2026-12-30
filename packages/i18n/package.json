@@ -1,0 +1,25 @@
+{
+  "name": "@pletyvo/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What the Pletyvo apps say, in Ukrainian and English, with typed keys for i18next.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "oxlint src"
+  },
+  "peerDependencies": {
+    "i18next": "^27.2.15"
+  },
+  "devDependencies": {
+    "i18next": "^27.2.15",
+    "oxlint": "^1.98.0",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

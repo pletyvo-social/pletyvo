@@ -1,3 +1,9 @@
+import { errorText } from '@pletyvo/api-client/api'
+import { banUser, blockUser, unbanUser, unblockUser, unverifyUser, verifyUser } from '@pletyvo/core/moderation'
+import { useMyProfile } from '@pletyvo/core/myProfile'
+import { usePaged } from '@pletyvo/core/usePaged'
+import { actorName, actorPath, serverOf } from '@pletyvo/core/views'
+import type { ModeratedUser, ModerationFilter } from '@pletyvo/types'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -11,20 +17,6 @@ import { LoadState } from '../components/LoadState'
 import { Menu, type MenuEntry } from '../components/Menu'
 import { TextField } from '../components/TextField'
 import { VerifiedBadge } from '../components/VerifiedBadge'
-import { errorText } from '../lib/api'
-import {
-  banUser,
-  blockUser,
-  type ModeratedUser,
-  type ModerationFilter,
-  unbanUser,
-  unblockUser,
-  unverifyUser,
-  verifyUser,
-} from '../lib/moderation'
-import { useMyProfile } from '../lib/myProfile'
-import { usePaged } from '../lib/usePaged'
-import { actorName, actorPath, serverOf } from '../lib/views'
 import { ModerationFederations } from './ModerationFederations'
 import { ModerationRules } from './ModerationRules'
 import page from './Page.module.css'

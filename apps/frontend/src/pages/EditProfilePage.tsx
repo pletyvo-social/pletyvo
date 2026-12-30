@@ -1,12 +1,4 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { useTranslation } from 'react-i18next'
-import { Link, useLocation, useNavigate } from 'react-router'
-import { Avatar } from '../components/Avatar'
-import { Button } from '../components/Button'
-import { Card, CardTitle } from '../components/Card'
-import { TextAreaField } from '../components/TextAreaField'
-import { TextField } from '../components/TextField'
-import { VerifiedBadge } from '../components/VerifiedBadge'
+import { ApiError } from '@pletyvo/api-client/api'
 import {
   ACCENT_TOKEN,
   ACCENTS,
@@ -24,11 +16,19 @@ import {
   withSection,
   type MyProfile,
   type PictureFiles,
-} from '../lib/myProfile'
-import { ApiError } from '../lib/api'
+} from '@pletyvo/core/myProfile'
+import { avatarColorOf, serverOf } from '@pletyvo/core/views'
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { Avatar } from '../components/Avatar'
+import { Button } from '../components/Button'
+import { Card, CardTitle } from '../components/Card'
+import { TextAreaField } from '../components/TextAreaField'
+import { TextField } from '../components/TextField'
+import { VerifiedBadge } from '../components/VerifiedBadge'
 import { PICTURE_ACCEPT } from '../lib/heic'
 import { useHeicPick } from '../lib/useHeicPick'
-import { avatarColorOf, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import profileStyles from './ProfilePage.module.css'
 import styles from './EditProfilePage.module.css'

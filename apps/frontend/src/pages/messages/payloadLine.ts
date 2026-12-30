@@ -1,8 +1,8 @@
+import { previewOf, videoInfo } from '@pletyvo/core/messages/files'
+import type { Preview } from '@pletyvo/core/messages/previews'
 import type { MessagePayload, RetentionPayload } from '@pletyvo/e2ee'
 import type { TFunction } from 'i18next'
-import { previewOf, videoInfo } from '../../lib/messages/files'
 import { messagePlainText } from '../../lib/messages/markdown'
-import type { Preview } from '../../lib/messages/previews'
 
 /** The same place for one that says nothing here: not read yet, not checked until new keys are accepted, or never. */
 export const unreadLine = (t: TFunction, status: Preview['readout']['status']): string =>

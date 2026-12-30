@@ -1,3 +1,10 @@
+import { errorText } from '@pletyvo/api-client/api'
+import { uploadImage } from '@pletyvo/api-client/media'
+import { ACCENT_TOKEN, IMAGE_TYPES, LIMITS, initialOf, useMyProfile } from '@pletyvo/core/myProfile'
+import { createPersona, deletePersona, PERSONA_LIMITS, personaName, updatePersona, useMyPersonas } from '@pletyvo/core/personas'
+import { useResource } from '@pletyvo/core/useResource'
+import { serverOf } from '@pletyvo/core/views'
+import type { Accent, GroupView, OwnerVisibleTo, Persona, PersonaDraft } from '@pletyvo/types'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router'
@@ -11,24 +18,8 @@ import { LoadState } from '../components/LoadState'
 import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
 import authorStyles from '../components/AuthorMarks.module.css'
-import { errorText } from '../lib/api'
 import { PICTURE_ACCEPT } from '../lib/heic'
 import { useHeicPick } from '../lib/useHeicPick'
-import { uploadImage } from '../lib/media'
-import { ACCENT_TOKEN, type Accent, IMAGE_TYPES, LIMITS, initialOf, useMyProfile } from '../lib/myProfile'
-import {
-  createPersona,
-  deletePersona,
-  myPersonas,
-  type OwnerVisibleTo,
-  PERSONA_LIMITS,
-  type Persona,
-  type PersonaDraft,
-  personaName,
-  updatePersona,
-} from '../lib/personas'
-import { useResource } from '../lib/useResource'
-import { serverOf, type GroupView } from '../lib/views'
 import page from './Page.module.css'
 import styles from './PersonasPage.module.css'
 
@@ -51,9 +42,9 @@ export function PersonasPage() {
   const group = useResource<GroupView>(`/groups/${encodeURIComponent(slug)}`)
   const view = group.loaded.status === 'ready' ? group.loaded.data : null
   const active = view?.membership?.status === 'active'
-  const [mine, setMine] = useState<Persona[] | null>(null)
-  const [loadError, setLoadError] = useState('')
-  const [attempt, setAttempt] = useState(0)
+  const list = useMyPersonas(active ? slug : null)
+  const mine = list.loaded.status === 'ready' ? list.loaded.data : null
+  const loadError = list.loaded.status === 'failed' ? errorText(list.loaded.error) : ''
 
   const [editing, setEditing] = useState<Persona | null>(null)
   const [name, setName] = useState('')
@@ -71,18 +62,6 @@ export function PersonasPage() {
   const [withPosts, setWithPosts] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const formId = useId()
-
-  useEffect(() => {
-    if (!active) return
-    let live = true
-    myPersonas(slug).then(
-      (found) => live && setMine(found),
-      (failure: unknown) => live && setLoadError(errorText(failure)),
-    )
-    return () => {
-      live = false
-    }
-  }, [slug, active, attempt])
 
   // `?edit=<name>` from a persona's page opens that one, once the list is in.
   const asked = params.get('edit')
@@ -176,7 +155,7 @@ export function PersonasPage() {
         if (uploaded) change.avatarMediaId = uploaded
         else if (!picture.url && editing.actor.avatar) change.avatarMediaId = null
         const updated = Object.keys(change).length > 0 ? await updatePersona(personaName(editing), change) : editing
-        setMine((list) => (list ?? []).map((p) => (p.actor.id === updated.actor.id ? updated : p)))
+        list.edit((all) => all.map((p) => (p.actor.id === updated.actor.id ? updated : p)))
         setEditing(updated)
         setPicture({ file: null, url: updated.actor.avatar?.url ?? null })
         setSaved(t('persona.updated'))
@@ -188,7 +167,7 @@ export function PersonasPage() {
           accent,
           ownerVisibleTo,
         })
-        setMine((list) => [...(list ?? []), made])
+        list.edit((all) => [...all, made])
         startNew()
         setSaved(t('persona.created', { name: made.actor.displayName }))
       }
@@ -205,7 +184,7 @@ export function PersonasPage() {
     setBusy(true)
     try {
       await deletePersona(personaName(persona), withPosts)
-      setMine((list) => (list ?? []).filter((p) => p.actor.id !== persona.actor.id))
+      list.edit((all) => all.filter((p) => p.actor.id !== persona.actor.id))
       if (editing?.actor.id === persona.actor.id) startNew()
     } catch (failure) {
       setError(errorText(failure))
@@ -422,14 +401,7 @@ export function PersonasPage() {
           <Card>
             <CardTitle>{t('persona.mine')}</CardTitle>
             {mine === null ? (
-              <LoadState
-                failed={!!loadError}
-                message={loadError || undefined}
-                onRetry={() => {
-                  setLoadError('')
-                  setAttempt((n) => n + 1)
-                }}
-              />
+              <LoadState failed={!!loadError} message={loadError || undefined} onRetry={list.restart} />
             ) : (
               <ul className={styles.list}>
                 {live.map((persona) => {

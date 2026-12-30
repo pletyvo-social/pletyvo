@@ -8,6 +8,9 @@ Pletyvo: federated (ActivityPub) social network. pnpm monorepo, ESM everywhere, 
 
 - `apps/backend`: NestJS + TypeORM (PostgreSQL) + Redis/BullMQ. Its rules and commands are in `apps/backend/AGENTS.md`, which you must read and follow for backend work.
 - `apps/frontend`: React + Vite PWA (`src/sw.ts`), i18next. Conventions (themes as CSS variables, i18n, PWA) are in `apps/frontend/README.md`.
+- `packages/core`: `@pletyvo/core`, the apps' logic without their screens: the server's data as hooks (TanStack Query), the app's own state (Zustand), encrypted messages, limits and wording.
+- `packages/api-client`: `@pletyvo/api-client`, the API's client: requests, session, uploads, live stream, and the `platform` object an app hands in.
+- `packages/types`, `packages/i18n`: what the client API sends and takes (types only); the interface's words in `src/locales/{uk,en}.json`.
 - `packages/e2ee`: `@pletyvo/e2ee`, the encryption of private messages as plain functions over bytes (post-quantum hybrids on noble). For devices: the backend uses it in tests only and never runs it. Its byte formats are pinned by `src/vectors.json`.
 - `docs`: VitePress site. `docs/guide/architecture.md` maps the backend modules; `docs/self-hosting/` is the operator guide.
 
@@ -16,7 +19,9 @@ Pletyvo: federated (ActivityPub) social network. pnpm monorepo, ESM everywhere, 
 - One backend process serves two faces: the client API under `/api/v1/*` (Nest controllers, bearer token + HttpOnly refresh cookie, contract in `apps/backend/docs/openapi.yaml`), and federation at root paths (`/users/:name`, `/inbox`, `/.well-known/*`, ...) answered by Fedify middleware mounted before Nest's body parsers.
 - Outgoing federation goes through a transactional outbox (`@nestjs/outbox`) in the same database.
 - Backend domain modules follow the pattern `*.entity.ts` / `*.schemas.ts` (Zod input) / `*.views.ts` (Zod output) / `*.controller.ts` / `*.service.ts`.
-- The frontend calls the API through `src/lib/api.ts` (`ApiError` carries the backend `errorCode`). Vite proxies `/api` to `localhost:3000` in dev, so app and API share one origin. Private messages are encrypted and decrypted on the device (`src/lib/e2ee`, `src/lib/messages`, over `@pletyvo/e2ee`); the server is not trusted with keys or text.
+- The frontend calls the API through `@pletyvo/api-client/api` (`ApiError` carries the backend `errorCode`). Vite proxies `/api` to `localhost:3000` in dev, so app and API share one origin. Private messages are encrypted and decrypted on the device (`@pletyvo/core/e2ee/*` and `@pletyvo/core/messages/*`, over `@pletyvo/e2ee`); the server is not trusted with keys or text.
+- The packages hold no browser code (the linter refuses `window`, `document`, `localStorage`, ...): what they need of the device, the app hands in as it starts (`apps/frontend/src/platform.ts`). Code that needs a page stays in `apps/frontend/src/lib`.
+- The server's data is read with `useResource`, `usePaged` and `usePosts` of `@pletyvo/core`, under the rules in `docs/guide/architecture.md` ("What the apps share"): nothing is read again by itself, no `useInfiniteQuery`, decrypted text is never in a query.
 
 ## Commands
 
@@ -34,7 +39,7 @@ pnpm --filter backend test:e2e                # test/*.e2e-spec.ts + *.db-spec.t
 pnpm --filter backend typecheck               # also checks spec files
 pnpm --filter backend openapi                 # regenerate openapi.yaml after route changes
 
-pnpm --filter @pletyvo/e2ee test              # also typecheck, lint
+pnpm --filter @pletyvo/core test              # also typecheck, lint; the same in the other packages
 
 # single test file
 pnpm --filter backend exec vitest run src/common/activity-log.spec.ts

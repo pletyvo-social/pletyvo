@@ -1,5 +1,5 @@
+import { api, ApiError } from '@pletyvo/api-client/api'
 import i18n from '../i18n'
-import { api, ApiError } from './api'
 import { isAppleMobile, isStandalone } from './installPrompt'
 
 /*

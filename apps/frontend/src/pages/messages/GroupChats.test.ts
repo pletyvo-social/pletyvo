@@ -1,24 +1,24 @@
+import * as client from '@pletyvo/api-client/api'
+import type { GroupDevice } from '@pletyvo/core/e2ee/groupDevice'
+import { GroupWorld, summaryOf, uriOf } from '@pletyvo/core/e2ee/groupWorld'
+import { unreadMessages } from '@pletyvo/core/messages/api'
+import { emitMessageEvent } from '@pletyvo/core/messages/events'
+import * as http from '@pletyvo/core/messages/groupApi'
+import { refreshUnreadMessages } from '@pletyvo/core/messages/unread'
+import { MyProfileContext, type MyProfile, type MyProfileStore } from '@pletyvo/core/myProfile'
 import { act, createElement, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
-import * as client from '../../lib/api'
-import type { GroupDevice } from '../../lib/e2ee/groupDevice'
-import { GroupWorld, summaryOf, uriOf } from '../../lib/e2ee/groupWorld'
-import { unreadMessages } from '../../lib/messages/api'
-import { emitMessageEvent } from '../../lib/messages/events'
-import * as http from '../../lib/messages/groupApi'
-import { refreshUnreadMessages } from '../../lib/messages/unread'
-import { MyProfileContext, type MyProfile, type MyProfileStore } from '../../lib/myProfile'
 import { GroupChats } from './GroupChats'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-// The screens with real devices and keys, over a server made for the test (lib/e2ee/groupWorld.ts).
+// The screens with real devices and keys, over a server made for the test (@pletyvo/core/e2ee/groupWorld).
 const { shownDevice } = vi.hoisted(() => ({ shownDevice: { now: null as unknown } }))
-vi.mock('../../lib/e2ee/groupDevice', async (original) => ({ ...(await original<object>()), groupDeviceOf: () => shownDevice.now }))
-vi.mock('../../lib/messages/groupApi', async (original) => ({
+vi.mock('@pletyvo/core/e2ee/groupDevice', async (original) => ({ ...(await original<object>()), groupDeviceOf: () => shownDevice.now }))
+vi.mock('@pletyvo/core/messages/groupApi', async (original) => ({
   groupPath: (await original<typeof http>()).groupPath,
   listGroupChats: vi.fn(),
   unreactToGroupMessage: vi.fn(),
@@ -29,9 +29,9 @@ vi.mock('../../lib/messages/groupApi', async (original) => ({
   setGroupMuted: vi.fn(async () => undefined),
   deleteGroupChat: vi.fn(async () => undefined),
 }))
-vi.mock('../../lib/messages/api', async (original) => ({ ...(await original<object>()), unreadMessages: vi.fn(async () => ({ messages: 0, requests: 0 })) }))
-vi.mock('../../lib/e2ee/account', () => ({ ownKeysReplaced: vi.fn() }))
-vi.mock('../../lib/api', async (original) => ({ ...(await original<object>()), api: vi.fn() }))
+vi.mock('@pletyvo/core/messages/api', async (original) => ({ ...(await original<object>()), unreadMessages: vi.fn(async () => ({ messages: 0, requests: 0 })) }))
+vi.mock('@pletyvo/core/e2ee/account', () => ({ ownKeysReplaced: vi.fn() }))
+vi.mock('@pletyvo/api-client/api', async (original) => ({ ...(await original<object>()), api: vi.fn() }))
 
 let world: GroupWorld
 let olena: GroupDevice
@@ -529,6 +529,56 @@ describe('a group chat', () => {
       await until(() => expect(world.person(uriOf('irena'))?.state).toBe('invited'))
     })
 
+    const offered = () => [...dialog().querySelectorAll('li button')].map((one) => one.getAttribute('aria-label'))
+    const [friends, ir, iro] = ['/friends?limit=50', '/search/people?q=ir&limit=50', '/search/people?q=iro&limit=50']
+    /** The server answers when the test says so: `asks` waits until a path is asked for, `finds` answers it with one person. */
+    function answering() {
+      const waiting = new Map<string, (page: unknown) => void>()
+      vi.mocked(client.api).mockImplementation((asked) => new Promise((done) => waiting.set(asked, done)))
+      const asks = (path: string) => until(() => expect([...waiting.keys()]).toContain(path))
+      const finds = (path: string, name: string) =>
+        act(async () => waiting.get(path)!({ items: [{ actor: summaryOf(uriOf(name)), friendship: 'none', local: true, self: false }], nextCursor: null }))
+      return { asks, finds }
+    }
+
+    it('offers no friends who come once a name is typed', async () => {
+      const { asks, finds } = answering()
+      await fromMenu('Invite people')
+      await asks(friends)
+      await type(dialog().querySelector('input')!, 'ir')
+      await finds(friends, 'iryna')
+      expect(offered()).toEqual([])
+      await asks(ir)
+      await finds(ir, 'irena')
+      expect(offered()).toEqual(['Invite irena'])
+    })
+
+    it('keeps who was found while another name is looked up, and drops an answer that comes late', async () => {
+      const { asks, finds } = answering()
+      await fromMenu('Invite people')
+      await asks(friends)
+      await finds(friends, 'iryna')
+      await type(dialog().querySelector('input')!, 'ir')
+      await asks(ir)
+      expect(offered()).toEqual(['Invite iryna'])
+      await type(dialog().querySelector('input')!, 'iro')
+      await asks(iro)
+      await finds(iro, 'irodion')
+      await finds(ir, 'irena')
+      expect(offered()).toEqual(['Invite irodion'])
+    })
+
+    it('reads friends page by page until there is someone to choose from', async () => {
+      const friend = (name: string) => ({ actor: summaryOf(uriOf(name)) })
+      vi.mocked(client.api).mockImplementation(async (asked) =>
+        // A page of people who are in the group is nobody to choose from.
+        asked.includes('cursor=') ? { items: [friend('iryna')], nextCursor: null } : { items: Array(50).fill(friend('taras')), nextCursor: 'c1' },
+      )
+      await fromMenu('Invite people')
+      await until(() => expect(button('Invite iryna', dialog())).toBeDefined())
+      expect(vi.mocked(client.api).mock.calls.map(([asked]) => asked)).toEqual(['/friends?limit=50', '/friends?limit=50&cursor=c1'])
+    })
+
     it('starts an invitation at the search field', async () => {
       await fromMenu('Invite people')
       expect(document.activeElement).toBe(dialog().querySelector('input'))
@@ -564,20 +614,60 @@ describe('a group chat', () => {
         await until(() => expect(world.person(uriOf('bob@b.example'))?.state).toBe('invited'))
       })
 
-      it('says that nobody has that name there', async () => {
+      it('says that nobody has that name there, until another address is typed', async () => {
         answers(() => Promise.reject(new client.ApiError(404, 'ACTOR_NOT_FOUND', 'none')))
         await look()
         await until(() => expect(dialog().querySelector('[role="alert"]')?.textContent).toBe('b.example has nobody called @bob. Check the name.'))
+        await type(dialog().querySelector('input')!, '@bob@b.example.org')
+        expect(dialog().querySelector('[role="alert"]')).toBeNull()
+        expect(dialog().querySelector('[role="status"]')?.textContent).toBe('Looking on b.example.org…')
+        // Typed again, it is known; it is asked again all the same.
+        const before = vi.mocked(client.api).mock.calls.length
+        await type(dialog().querySelector('input')!, '@bob@b.example')
+        expect(dialog().querySelector('[role="alert"]')?.textContent).toBe('b.example has nobody called @bob. Check the name.')
+        await until(() => expect(vi.mocked(client.api).mock.calls.slice(before)).toEqual([['/search/address?address=%40bob%40b.example']]))
+      })
+
+      it('offers nobody found before while it looks', async () => {
+        vi.mocked(client.api).mockImplementation((asked) =>
+          asked.startsWith('/search/address') ? new Promise(() => {}) : Promise.resolve({ items: [{ actor: summaryOf(uriOf('iryna')) }], nextCursor: null }),
+        )
+        await fromMenu('Invite people')
+        await until(() => expect(button('Invite iryna', dialog())).toBeDefined())
+        await type(dialog().querySelector('input')!, '@bob@b.example')
+        expect(button('Invite iryna', dialog())).toBeUndefined()
+        expect(dialog().querySelector('[role="status"]')?.textContent).toBe('Looking on b.example…')
       })
 
       it('says that the server is silent, and asks it again', async () => {
         answers(() => Promise.reject(new client.ApiError(502, 'SERVER_UNREACHABLE', 'silent')))
         await look()
         await until(() => expect(dialog().querySelector('[role="alert"]')?.textContent).toContain("b.example isn't answering"))
-        answers(() => Promise.resolve(bob))
+        let found: ((one: unknown) => void) | undefined
+        answers(() => new Promise((done) => (found = done)))
         await press('Try again', dialog())
+        expect(dialog().querySelector('[role="alert"]')).toBeNull()
+        expect(dialog().querySelector('[role="status"]')?.textContent).toBe('Looking on b.example…')
+        await until(() => expect(found).toBeDefined())
+        found!(bob)
         await until(() => expect(button('Invite bob', dialog())).toBeDefined())
         expect(dialog().querySelector('[role="alert"]')).toBeNull()
+      })
+
+      it('forgets who was not found as soon as someone is', async () => {
+        vi.mocked(client.api).mockImplementation(async (asked) => {
+          if (asked.includes('nobody')) throw new client.ApiError(404, 'ACTOR_NOT_FOUND', 'none')
+          return asked.startsWith('/search/address') ? bob : { items: [], nextCursor: null }
+        })
+        await fromMenu('Invite people')
+        const input = dialog().querySelector('input')!
+        await type(input, '@nobody@b.example')
+        await until(() => expect(dialog().querySelector('[role="alert"]')).not.toBeNull())
+        await type(input, '@bob@b.example')
+        await until(() => expect(button('Invite bob', dialog())).toBeDefined())
+        await type(input, '@nobody@b.example')
+        expect(dialog().querySelector('[role="alert"]')).toBeNull()
+        expect(dialog().querySelector('[role="status"]')?.textContent).toBe('Looking on b.example…')
       })
 
       it('says that someone found there is in the group already', async () => {

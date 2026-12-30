@@ -1,12 +1,12 @@
+import { type ConfirmReason, recoveryKeySaved, setUpMessages } from '@pletyvo/core/e2ee/account'
+import type { Device } from '@pletyvo/core/e2ee/device'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
-import { type ConfirmReason, recoveryKeySaved, setUpMessages } from '../../lib/e2ee/account'
-import type { Device } from '../../lib/e2ee/device'
 import { RecoveryKeyCard, TurnOnMessages } from './Setup'
 
-vi.mock('../../lib/e2ee/account', () => ({
+vi.mock('@pletyvo/core/e2ee/account', () => ({
   loadE2ee: vi.fn(),
   recoverWith: vi.fn(),
   recoveryKeySaved: vi.fn(),

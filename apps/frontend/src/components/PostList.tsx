@@ -1,7 +1,7 @@
+import { errorText } from '@pletyvo/api-client/api'
+import type { Post } from '@pletyvo/types'
 import { type ComponentProps, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { errorText } from '../lib/api'
-import type { Post } from '../lib/posts'
 import { PostCard } from './PostCard'
 import styles from './PostList.module.css'
 

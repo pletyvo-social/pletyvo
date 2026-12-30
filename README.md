@@ -114,7 +114,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 ## Tech stack
 
 - **Monorepo:** pnpm workspaces
-- **Frontend:** React, TypeScript, Vite, React Router, i18next, vite-plugin-pwa (Workbox). Self-hosted Inter and Comfortaa fonts
+- **Frontend:** React, TypeScript, Vite, React Router, TanStack Query, Zustand, i18next, vite-plugin-pwa (Workbox). Self-hosted Inter and Comfortaa fonts
 - **Backend:** NestJS, TypeORM, PostgreSQL, Redis and BullMQ, a transactional outbox for what other servers are sent
 - **Federation:** ActivityPub (WebFinger, NodeInfo, actors) via Fedify
 - **Message encryption:** ML-KEM-768 with X25519, Ed25519 with ML-DSA-65, AES-256-GCM, on the device only ([`packages/e2ee`](packages/e2ee), built on [noble](https://paulmillr.com/noble/))

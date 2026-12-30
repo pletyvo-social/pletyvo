@@ -1,3 +1,4 @@
+import { keepUnsaved } from '@pletyvo/core/unsaved'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   CHECK_EVERY_MS,
@@ -132,6 +133,19 @@ describe('startAppUpdates', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps a page while something it does not show would be lost, hidden or on the way to another', async () => {
+    let kept = true
+    keepUnsaved(() => kept)
+    await open()
+    worker.takeOver()
+    setVisibility('hidden')
+    reloadAfterNavigation()
+    expect(reload).not.toHaveBeenCalled()
+    kept = false
+    reloadAfterNavigation()
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
   it('does a full load on the next move to another page', async () => {
     await open()
     reloadAfterNavigation()
@@ -156,7 +170,7 @@ describe('startAppUpdates', () => {
   it('reloads when asked again by a person who chose to stay the first time, with something unsent', async () => {
     await open()
     worker.takeOver()
-    // The browser asked before it left the page (lib/messages/thread.ts), and the answer was no.
+    // The browser asked before it left the page (lib/askBeforeLeaving.ts), and the answer was no.
     reloadForUpdate()
     expect(reload).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(STAYED_MS)

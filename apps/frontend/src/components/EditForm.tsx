@@ -1,6 +1,6 @@
+import { errorText } from '@pletyvo/api-client/api'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { errorText } from '../lib/api'
 import { Button } from './Button'
 import styles from './Composer.module.css'
 

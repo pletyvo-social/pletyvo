@@ -1,3 +1,23 @@
+import { ApiError, errorText } from '@pletyvo/api-client/api'
+import { sessionGeneration } from '@pletyvo/api-client/session'
+import {
+  addPhotos,
+  ALBUM_LIMITS,
+  atMost,
+  type FileProblem,
+  photosPath,
+  pickPhotos,
+  readAlbum,
+  removePhoto,
+  setCaption,
+  updateAlbum,
+  uploadAlbumPhoto,
+} from '@pletyvo/core/albums'
+import { initialOf, LIMITS } from '@pletyvo/core/myProfile'
+import { formatDay } from '@pletyvo/core/time'
+import { useResource } from '@pletyvo/core/useResource'
+import { actorName, avatarColorOf } from '@pletyvo/core/views'
+import type { AlbumPhoto, AlbumView } from '@pletyvo/types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -10,27 +30,7 @@ import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { Menu, type MenuItem } from '../components/Menu'
 import { PhotoViewer, type PhotoViewing } from '../components/PhotoViewer'
-import {
-  addPhotos,
-  ALBUM_LIMITS,
-  atMost,
-  type AlbumPhoto,
-  type AlbumView,
-  type FileProblem,
-  photosPath,
-  pickPhotos,
-  removePhoto,
-  setCaption,
-  updateAlbum,
-  uploadAlbumPhoto,
-} from '../lib/albums'
-import { api, ApiError, errorText } from '../lib/api'
 import { isHeic, PICTURE_ACCEPT, readHeic } from '../lib/heic'
-import { initialOf, LIMITS } from '../lib/myProfile'
-import { sessionGeneration } from '../lib/session'
-import { formatDay } from '../lib/time'
-import { useResource } from '../lib/useResource'
-import { actorName, avatarColorOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './PhotosPage.module.css'
 import own from './AlbumPage.module.css'
@@ -188,7 +188,7 @@ export function AlbumPage() {
       // An answer lost on the way may hide photos that did go in: the album says.
       const inAlbum = new Set<string>()
       try {
-        const now = await api<AlbumView>(`/albums/${encodeURIComponent(view.id)}`)
+        const now = await readAlbum(view.id)
         album.update(() => now)
         now.photos.forEach((photo) => inAlbum.add(photo.image.id))
         settle(inAlbum)
@@ -358,7 +358,6 @@ export function AlbumPage() {
         </div>
       </div>
 
-
       {photos.length === 0 && uploads.length === 0 ? (
         <Card>
           <p className={page.mutedText}>{view.isOwner ? t('albums.emptyAlbumMine') : t('albums.emptyAlbum')}</p>
@@ -516,7 +515,7 @@ export function AlbumPage() {
                     throw failure
                   }
                   // Without the album read again, the grid is still right; only the cover may wait.
-                  return api<AlbumView>(`/albums/${encodeURIComponent(view.id)}`).catch(() => undefined)
+                  return readAlbum(view.id).catch(() => undefined)
                 }),
               )
             }}

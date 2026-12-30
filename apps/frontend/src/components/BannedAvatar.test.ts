@@ -1,8 +1,9 @@
+import { actorName, avatarOf } from '@pletyvo/core/views'
+import type { ActorSummary } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
-import { actorName, avatarOf, type ActorSummary } from '../lib/views'
 import { Avatar } from './Avatar'
 
 // React's act() outside a test renderer.

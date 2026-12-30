@@ -1,4 +1,4 @@
-import { IMAGE_TYPES } from '../myProfile'
+import { IMAGE_TYPES } from '@pletyvo/core/myProfile'
 
 /** Sharp at the largest a group's picture is shown. */
 const SIDE = 192

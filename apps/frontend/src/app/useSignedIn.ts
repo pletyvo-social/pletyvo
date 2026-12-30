@@ -1,6 +1,6 @@
+import { refreshSession } from '@pletyvo/api-client/api'
+import { accessToken, knownSignedOut } from '@pletyvo/api-client/session'
 import { useEffect, useState } from 'react'
-import { refreshSession } from '../lib/api'
-import { accessToken, knownSignedOut } from '../lib/session'
 
 /**
  * Whether someone is signed in, for the signed-out pages. With no access

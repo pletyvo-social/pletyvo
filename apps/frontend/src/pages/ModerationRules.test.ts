@@ -1,19 +1,13 @@
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
+import { setRulesDraft } from '@pletyvo/core/rulesDraft'
+import { somethingUnsaved } from '@pletyvo/core/unsaved'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { setRulesDraft } from '../lib/rulesDraft'
-import { clearSession, signedIn } from '../lib/session'
-import { tokenFor } from '../test/session'
+import { askBeforeLeaving } from '../lib/askBeforeLeaving'
 import { ModerationRules } from './ModerationRules'
-
-/** What holds off the app's reload for a new version. */
-const { holds } = vi.hoisted(() => ({ holds: [] as (() => boolean)[] }))
-vi.mock('../lib/appUpdate', async (original) => ({
-  ...(await original<typeof import('../lib/appUpdate')>()),
-  holdUpdates: (hold: () => boolean) => void holds.push(hold),
-}))
-const updatesHeld = () => holds.some((hold) => hold())
 
 // React's act() outside a test renderer.
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -26,6 +20,7 @@ let root: Root
 let published: string[]
 let put: (rules: string[]) => Response | Promise<Response>
 const sent: string[][] = []
+let askNoMore: () => void
 const fetch = vi.fn(async (_url: string, init: RequestInit) => {
   if (init.method !== 'PUT') return json({ rules: published })
   const { rules } = JSON.parse(init.body as string) as { rules: string[] }
@@ -40,6 +35,7 @@ const leave = () => act(async () => root.render(null))
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   signedIn({ accessToken: tokenFor(ADMIN), expiresIn: 900 })
+  askNoMore = askBeforeLeaving()
   published = ['Be kind.', 'No spam.']
   put = (rules) => json({ rules })
   sent.length = 0
@@ -61,6 +57,7 @@ afterEach(() => {
   container.remove()
   setRulesDraft(null)
   clearSession()
+  askNoMore()
   vi.unstubAllGlobals()
 })
 
@@ -159,7 +156,7 @@ describe('ModerationRules', () => {
     await type('New.')
     await leave()
     expect(asksBeforeLeaving()).toBe(true)
-    expect(updatesHeld()).toBe(true)
+    expect(somethingUnsaved()).toBe(true)
     await render()
     expect(field().value).toBe('New.')
     expect(container.textContent).toContain('You have unsaved changes')
@@ -219,8 +216,11 @@ describe('ModerationRules', () => {
     await render()
     await type('Before.')
     await save()
+    // Signing out closes the page (RequireSession).
     act(() => clearSession())
+    await leave()
     signedIn({ accessToken: tokenFor(ADMIN), expiresIn: 900 })
+    await render()
     await type('After.')
     await act(async () => answer(json({ rules: ['Before.'] })))
     expect(field().value).toBe('After.')

@@ -1,6 +1,6 @@
+import { useMyProfile } from '@pletyvo/core/myProfile'
 import type { ReactNode } from 'react'
 import { Navigate } from 'react-router'
-import { useMyProfile } from '../lib/myProfile'
 
 /**
  * The administrators' pages: anyone else goes to the feed. Only a guide for

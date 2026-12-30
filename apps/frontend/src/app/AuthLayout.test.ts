@@ -1,12 +1,12 @@
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { clearSession, signedIn } from '../lib/session'
 import { RegisterPage } from '../pages/RegisterPage'
 import { RulesPage } from '../pages/RulesPage'
-import { tokenFor } from '../test/session'
 import { AuthLayout } from './AuthLayout'
 
 // React's act() outside a test renderer.
@@ -94,6 +94,24 @@ describe('AuthLayout: the rules beside the form', () => {
     await open('/login')
     await act(async () => asideLink()!.click())
     expect(labels()).toEqual(['Close'])
+  })
+})
+
+describe('a sign-up page asked for as closed, in development', () => {
+  const closed = () => container.querySelector('main input[type="email"]') === null
+
+  it('shows so while its address says it, whatever the server answers', async () => {
+    await open('/register')
+    expect(closed()).toBe(false)
+    act(() => root.unmount())
+    root = createRoot(container)
+    history.replaceState(null, '', '/register?registration=closed')
+    try {
+      await open('/register?registration=closed')
+      expect(closed()).toBe(true)
+    } finally {
+      history.replaceState(null, '', '/')
+    }
   })
 })
 

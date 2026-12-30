@@ -1,3 +1,4 @@
+import { somethingUnsaved } from '@pletyvo/core/unsaved'
 import { useSyncExternalStore } from 'react'
 
 /*
@@ -9,8 +10,9 @@ import { useSyncExternalStore } from 'react'
  * new sw.js every hour and when it comes back to the front, and once a new
  * worker takes control of this page, the page is on the old version: it
  * loads again at a moment that loses nothing. That is when it's hidden (with
- * nothing unsent in it), or on the next move to another page. Meanwhile a
- * notice offers to reload at once (UpdateNotice).
+ * nothing unsent in it), or on the next move to another page; neither while
+ * something unsaved is kept that the page doesn't show (core's unsaved.ts).
+ * Meanwhile a notice offers to reload at once (UpdateNotice).
  *
  * We register the worker ourselves rather than with vite-plugin-pwa's
  * register module (`virtual:pwa-register`): in `autoUpdate` mode it reloads
@@ -32,7 +34,7 @@ export const RELOAD_GUARD_MS = 60 * 1000
 
 /**
  * Still here this long after a reload started, the page stays: the browser
- * asked first, for something unsent (lib/messages/thread.ts), and the person
+ * asked first, for something unsent (./askBeforeLeaving.ts), and the person
  * said no. Another reload may start then.
  */
 export const STAYED_MS = 10 * 1000
@@ -71,19 +73,6 @@ export function hasUnsentText(root: ParentNode): boolean {
   }
   return false
 }
-
-const holds = new Set<() => boolean>()
-
-/**
- * `hold` says whether something unsent is kept that the page doesn't show
- * (`hasUnsentText` sees only what it does). While it is, the app doesn't
- * reload by itself for a new version; the notice's button still does.
- */
-export function holdUpdates(hold: () => boolean): void {
-  holds.add(hold)
-}
-
-const held = () => [...holds].some((hold) => hold())
 
 export type UpdateOptions = {
   /** Register the service worker: only built apps have one (the dev server has no sw.js). */
@@ -136,7 +125,7 @@ function reloadOnce(asked: boolean): boolean {
 
 /** A hidden page on the old version reloads, unless it holds something not yet sent. */
 function reloadIfHidden() {
-  if (ready && document.visibilityState === 'hidden' && !hasUnsentText(document) && !held()) reloadOnce(false)
+  if (ready && document.visibilityState === 'hidden' && !hasUnsentText(document) && !somethingUnsaved()) reloadOnce(false)
 }
 
 /**
@@ -244,10 +233,10 @@ export function reloadForUpdate(): void {
  * Called after each move to another page: on the old version, the page
  * loads again at the same address, on the new one. The move itself left the
  * page before, so nothing typed there is lost; what is kept from it
- * (`holdUpdates`) would be, so then it waits.
+ * (core's unsaved.ts) would be, so then it waits.
  */
 export function reloadAfterNavigation(): void {
-  if (ready && !held()) reloadOnce(false)
+  if (ready && !somethingUnsaved()) reloadOnce(false)
 }
 
 export function subscribeToUpdate(listener: () => void): () => void {

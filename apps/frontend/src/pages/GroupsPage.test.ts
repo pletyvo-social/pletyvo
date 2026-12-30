@@ -1,20 +1,20 @@
+import { api, ApiError } from '@pletyvo/api-client/api'
+import { joinGroup, leaveGroup } from '@pletyvo/core/groups'
+import { MyProfileContext, type MyProfileStore } from '@pletyvo/core/myProfile'
+import type { GroupSummary, Membership } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { api, ApiError } from '../lib/api'
-import { joinGroup, leaveGroup } from '../lib/groups'
-import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
-import type { GroupSummary, Membership } from '../lib/views'
 import { GroupsPage } from './GroupsPage'
 
-vi.mock('../lib/api', async (original) => ({
-  ...(await original<typeof import('../lib/api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: vi.fn(),
 }))
-vi.mock('../lib/groups', async (original) => ({
-  ...(await original<typeof import('../lib/groups')>()),
+vi.mock('@pletyvo/core/groups', async (original) => ({
+  ...(await original<typeof import('@pletyvo/core/groups')>()),
   joinGroup: vi.fn(),
   leaveGroup: vi.fn(),
 }))
@@ -186,6 +186,45 @@ describe('GroupsPage: a list that fails or has more', () => {
     expect(paths()).toContain('/groups/mine?status=invited&limit=50&cursor=c1')
     expect(paths().filter((path) => String(path).includes('cursor=c1'))).toHaveLength(1)
     expect(button('Показати ще')).toBeUndefined()
+  })
+})
+
+describe('GroupsPage: the next page', () => {
+  const next = '/groups?limit=24&cursor=c1'
+
+  beforeEach(() => {
+    answers['/groups?limit=24'] = { items: [group('a1')], nextCursor: 'c1' }
+  })
+
+  it('is asked for once while it loads, says why it failed, and is asked for again', async () => {
+    let fail!: (error: Error) => void
+    answers[next] = new Promise((_, reject) => (fail = reject))
+    await render('/groups?tab=find')
+    await click(button('Показати ще'))
+    await click(button('Показати ще'))
+    expect(button('Показати ще').disabled).toBe(true)
+    await act(async () => fail(new ApiError(500, 'INTERNAL_SERVER_ERROR', 'Спробуйте пізніше')))
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Спробуйте пізніше')
+    expect(text()).toContain('Група a1')
+
+    answers[next] = page([group('a2')])
+    await click(button('Показати ще'))
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(text()).toContain('Група a2')
+    expect(paths().filter((path) => path === next)).toHaveLength(2)
+  })
+
+  it('is dropped when another topic was picked meanwhile', async () => {
+    let come!: (late: unknown) => void
+    answers[next] = new Promise((resolve) => (come = resolve))
+    answers['/groups?limit=24&topic=%D0%BA%D1%96%D0%BD%D0%BE'] = { items: [group('k1')], nextCursor: 'k' }
+    await render('/groups?tab=find')
+    await click(button('Показати ще'))
+    await click(button('#кіно'))
+    await act(async () => come(page([group('a2')])))
+    expect(text()).toContain('Група k1')
+    expect(text()).not.toContain('Група a2')
+    expect(button('Показати ще').disabled).toBe(false)
   })
 })
 

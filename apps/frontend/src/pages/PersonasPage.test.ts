@@ -1,18 +1,18 @@
+import { api } from '@pletyvo/api-client/api'
+import { MyProfileContext, type MyProfileStore } from '@pletyvo/core/myProfile'
+import type { Persona } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { api } from '../lib/api'
-import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
-import type { Persona } from '../lib/personas'
 import { PersonasPage } from './PersonasPage'
 
-vi.mock('../lib/api', async (original) => ({
-  ...(await original<typeof import('../lib/api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: vi.fn(),
 }))
-vi.mock('../lib/media', () => ({ uploadImage: vi.fn() }))
+vi.mock('@pletyvo/api-client/media', () => ({ uploadImage: vi.fn() }))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -44,6 +44,7 @@ const persona = (n: number, name: string): Persona => ({
 
 let mine: Persona[]
 let allowed: boolean
+let member: boolean
 let container: HTMLDivElement
 let root: Root
 
@@ -51,6 +52,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('uk')
   mine = []
   allowed = true
+  member = true
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true
   }
@@ -66,7 +68,7 @@ beforeEach(async () => {
         handle: '@kino@pletyvo.net.ua',
         name: 'Кіноклуб',
         personasAllowed: allowed,
-        membership: { role: 'member', status: 'active' },
+        membership: member ? { role: 'member', status: 'active' } : null,
         permissions: { edit: false, post: true, writeAsGroup: false, moderate: false },
         appearance: { avatar: null },
       }
@@ -106,6 +108,8 @@ async function render() {
 }
 
 const text = () => container.textContent ?? ''
+/** The names in the list of the user's profiles. */
+const listed = () => [...container.querySelectorAll('li a')].map((link) => link.textContent)
 const button = (label: string) =>
   [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined
 function type(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -133,7 +137,7 @@ describe('PersonasPage', () => {
       ownerVisibleTo: 'moderators',
     })
     expect(text()).toContain('Ваші профілі в цій групі')
-    expect(text()).toContain('Торвальд')
+    expect(listed()).toEqual(['Торвальд'])
   })
 
   it('asks for a name first', async () => {
@@ -158,13 +162,14 @@ describe('PersonasPage', () => {
   }
 
   it('asks before deleting one, then deletes it, keeping what it wrote', async () => {
-    mine = [persona(1, 'Торвальд')]
+    mine = [persona(1, 'Торвальд'), persona(2, 'Елвіра')]
     await render()
     act(() => button('Видалити')!.click())
     expect(text()).toContain('Видалити профіль «Торвальд»?')
     expect(vi.mocked(api).mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
     await confirmDelete()
     expect(vi.mocked(api)).toHaveBeenCalledWith('/personas/p_000000000001', { method: 'DELETE' })
+    expect(listed()).toEqual(['Елвіра'])
   })
 
   it('deletes what it wrote too, when asked', async () => {
@@ -200,6 +205,31 @@ describe('PersonasPage', () => {
     expect(edits().every((b) => b.disabled)).toBe(true)
     await act(async () => saved({ ...mine[0], actor: { ...mine[0].actor, displayName: 'Торвальд Мудрий' } }))
     expect(edits().every((b) => !b.disabled)).toBe(true)
+    expect(listed()).toEqual(['Торвальд Мудрий', 'Елвіра'])
+  })
+
+  it('says that the list couldn’t be read, and reads it again on request', async () => {
+    mine = [persona(1, 'Торвальд')]
+    const base = vi.mocked(api).getMockImplementation()!
+    let lost = true
+    vi.mocked(api).mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
+      if (lost && path === '/groups/kino/personas/mine') throw new Error('lost')
+      return base(path, init as never)
+    })
+    await render()
+    expect(container.querySelector('form')).toBeNull()
+    lost = false
+    await act(async () => button('Спробувати ще раз')!.click())
+    expect(text()).toContain('Торвальд')
+    expect(button('Спробувати ще раз')).toBeUndefined()
+    expect(vi.mocked(api).mock.calls.filter(([path]) => path === '/groups/kino/personas/mine')).toHaveLength(2)
+  })
+
+  it('asks for nobody’s profiles for someone who isn’t in the group', async () => {
+    member = false
+    await render()
+    expect(text()).toContain('Приєднайтеся до групи')
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(['/groups/kino'])
   })
 
   it('says when the group turned personas off', async () => {

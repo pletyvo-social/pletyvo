@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
+import { isAppPath } from '@pletyvo/core/appPath'
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute, type PrecacheEntry } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
-import { isAppPath } from './lib/appPath'
 
 /*
  * Pletyvo's service worker: the app shell offline (as Workbox made it

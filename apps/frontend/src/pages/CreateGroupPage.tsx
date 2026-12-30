@@ -1,3 +1,20 @@
+import { ApiError } from '@pletyvo/api-client/api'
+import { uploadImage } from '@pletyvo/api-client/media'
+import {
+  cleanSlug,
+  createGroup,
+  GROUP_LIMITS,
+  isValidTopic,
+  JOIN_POLICIES,
+  normalizeTopic,
+  POST_POLICIES,
+  SLUG_PATTERN,
+  suggestSlug,
+  updateGroup,
+} from '@pletyvo/core/groups'
+import { ACCENT_TOKEN, ACCENTS, COVER_PATTERNS, IMAGE_TYPES, initialOf, LIMITS, useMyProfile } from '@pletyvo/core/myProfile'
+import { avatarColorOf, serverOf } from '@pletyvo/core/views'
+import type { Accent, CoverPattern, GroupChange, GroupView, JoinPolicy, PostPolicy } from '@pletyvo/types'
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -9,36 +26,8 @@ import cover from '../components/CoverPattern.module.css'
 import { Icon, type IconName } from '../components/Icon'
 import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
-import { ApiError } from '../lib/api'
 import { PICTURE_ACCEPT } from '../lib/heic'
 import { useHeicPick } from '../lib/useHeicPick'
-import {
-  cleanSlug,
-  createGroup,
-  GROUP_LIMITS,
-  type GroupChange,
-  isValidTopic,
-  JOIN_POLICIES,
-  normalizeTopic,
-  POST_POLICIES,
-  type PostPolicy,
-  SLUG_PATTERN,
-  suggestSlug,
-  updateGroup,
-} from '../lib/groups'
-import { uploadImage } from '../lib/media'
-import {
-  ACCENT_TOKEN,
-  ACCENTS,
-  type Accent,
-  COVER_PATTERNS,
-  type CoverPattern,
-  IMAGE_TYPES,
-  initialOf,
-  LIMITS,
-  useMyProfile,
-} from '../lib/myProfile'
-import { avatarColorOf, type GroupView, type JoinPolicy, serverOf } from '../lib/views'
 import page from './Page.module.css'
 import styles from './CreateGroupPage.module.css'
 
@@ -53,7 +42,6 @@ type Picture = 'avatar' | 'cover'
 type PictureState = { url: string | null; file?: File; error?: 'type' | 'size' | 'broken' }
 /** Problems by field: a key under groupCreate.errors, or the server's own words. */
 type Errors = Partial<Record<Field, { key?: string; server?: string }>>
-
 
 /** `/g/new`: the form for a new group, with a preview of how others will see it. */
 export function CreateGroupPage() {

@@ -1,9 +1,9 @@
+import { rememberEmoji, saveTone } from '@pletyvo/core/emoji'
+import { MyProfileContext, type MyProfileStore } from '@pletyvo/core/myProfile'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { rememberEmoji, saveTone } from '../lib/emoji'
-import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { EmojiGrid } from './EmojiGrid'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

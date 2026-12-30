@@ -1,10 +1,10 @@
+import { MyProfileContext, type MyProfile } from '@pletyvo/core/myProfile'
+import type { FriendView, Page } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { MyProfileContext, type MyProfile } from '../lib/myProfile'
-import type { FriendView, Page } from '../lib/views'
 import { FriendsPage } from './FriendsPage'
 
 declare global {
@@ -17,14 +17,23 @@ type Pending = { path: string; resolve: (body: unknown) => void; reject: (error:
 /** Requests the page made, answered when a test says so. */
 const pending: Pending[] = []
 
-vi.mock('../lib/api', async (original) => ({
-  ...(await original<typeof import('../lib/api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: vi.fn((path: string) =>
     // The counts are an extra the list doesn't wait for: they never come.
     path === '/friends/summary'
       ? new Promise(() => {})
       : new Promise((resolve, reject) => pending.push({ path, resolve, reject })),
   ),
+}))
+
+/** The dialog is tested on its own: here it only says that someone was added. */
+let addedInDialog: () => void
+vi.mock('../components/AddFriendDialog', () => ({
+  AddFriendDialog: ({ onChanged }: { onChanged: () => void }) => {
+    addedInDialog = onChanged
+    return null
+  },
 }))
 
 const FRIENDS = '/friends?limit=50'
@@ -215,6 +224,102 @@ describe('FriendsPage', () => {
     expect(text()).not.toContain('Olena')
     expect(text()).toContain('No new requests')
 
+    await answer(INCOMING, page([]))
+    expect(text()).toContain('No new requests')
+  })
+
+  const declined = (path: string) => path.startsWith('/friends/requests/') && path.endsWith('?direction=incoming')
+  const comeBack = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+
+  it('says why the list failed, and reads it again when asked to', async () => {
+    await tab('Requests')
+    await fail(INCOMING)
+    expect(host.querySelector('[role="alert"]')).not.toBeNull()
+    await click(button('Try again')!)
+    await answer(INCOMING, page([olena]))
+    expect(text()).toContain('Olena')
+  })
+
+  it('reads the list again when the app comes back, and keeps the rows until then or if that fails', async () => {
+    await tab('Requests')
+    await comeBack()
+    // Still loading: that answer is on its way.
+    expect(asked(INCOMING)).toBe(1)
+    await answer(INCOMING, page([olena]))
+
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await comeBack()
+    visibility.mockRestore()
+    expect(asked(INCOMING)).toBe(0)
+
+    await comeBack()
+    expect(asked(INCOMING)).toBe(1)
+    expect(text()).toContain('Olena')
+    await fail(INCOMING)
+    expect(text()).toContain('Olena')
+
+    await comeBack()
+    await answer(INCOMING, page([asking('bohdan', 'Bohdan'), olena]))
+    expect(text()).toContain('Bohdan')
+  })
+
+  it('reads again after a change saved while the list was read again', async () => {
+    const bohdan = asking('bohdan', 'Bohdan')
+    await tab('Requests')
+    await answer(INCOMING, page([olena, bohdan]))
+    await comeBack()
+    await click(button('Decline')!)
+    await answer(declined, undefined)
+    // Begun before the change, and after it.
+    expect(asked(INCOMING)).toBe(2)
+    await answer(INCOMING, page([olena, bohdan]))
+    expect(text()).not.toContain('Olena')
+    await answer(INCOMING, page([bohdan]))
+    expect(text()).toContain('Bohdan')
+    expect(text()).not.toContain('Olena')
+  })
+
+  it.each(['was read', 'still loads'])('reads the friends again when one was accepted meanwhile and the list %s', async (how) => {
+    await tab('Requests')
+    await answer(INCOMING, page([olena]))
+    await click(button('Accept')!)
+    await tab('Friends')
+    if (how === 'was read') await answer(FRIENDS, page([]))
+    await answer((p) => p.endsWith('/accept'), { ...olena, friendship: 'friends' })
+    if (how === 'still loads') await answer(FRIENDS, page([]))
+    await answer(FRIENDS, page([{ ...olena, friendship: 'friends', message: null }]))
+    expect(text()).toContain('Olena')
+    expect(asked(FRIENDS)).toBe(0)
+  })
+
+  it('shows the next people when the last one shown goes', async () => {
+    await tab('Requests')
+    await answer(INCOMING, { items: [olena], nextCursor: 'next' })
+    await click(button('Decline')!)
+    await answer(declined, undefined)
+    expect(asked(INCOMING)).toBe(0)
+    expect(text()).not.toContain('No new requests')
+    await answer(`${INCOMING}&cursor=next`, page([asking('bohdan', 'Bohdan')]))
+    expect(text()).toContain('Bohdan')
+  })
+
+  it('drops a next page asked for before the list was read again and ends elsewhere', async () => {
+    await tab('Requests')
+    await answer(INCOMING, { items: [olena], nextCursor: 'after-olena' })
+    await click(button('Show more')!)
+    expect(button('Show more')?.disabled).toBe(true)
+    await comeBack()
+    await answer(INCOMING, { items: [asking('bohdan', 'Bohdan')], nextCursor: 'after-bohdan' })
+    await answer(`${INCOMING}&cursor=after-olena`, page([asking('taras', 'Taras')]))
+    expect(text()).not.toContain('Taras')
+    expect(button('Show more')?.disabled).toBe(false)
+  })
+
+  it('starts over when the dialog changed who is on the lists', async () => {
+    await tab('Requests')
+    await answer(INCOMING, page([olena]))
+    act(() => addedInDialog())
+    expect(text()).not.toContain('Olena')
     await answer(INCOMING, page([]))
     expect(text()).toContain('No new requests')
   })

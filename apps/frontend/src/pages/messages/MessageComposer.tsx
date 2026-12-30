@@ -1,3 +1,9 @@
+import { sessionGeneration } from '@pletyvo/api-client/session'
+import { typeOfFile } from '@pletyvo/api-client/uploads'
+import { changeDraft, draftOf, inTurn, useDraft } from '@pletyvo/core/messages/drafts'
+import { baseType, pickProblem, roundType } from '@pletyvo/core/messages/files'
+import { formatSize } from '@pletyvo/core/messages/format'
+import { isVideo, planVideo, readVideo, recordedSince } from '@pletyvo/core/messages/video'
 import { StickerPicker } from '../../components/Stickers'
 import { MAX_ATTACHMENTS } from '@pletyvo/e2ee'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -8,12 +14,6 @@ import { enterSends } from '../../lib/enterSends'
 import { isHeic, readHeic } from '../../lib/heic'
 import { insertAtCaret } from '../../lib/insertAtCaret'
 import { canRecordCircles } from '../../lib/messages/circleCamera'
-import { changeDraft, draftOf, inTurn, useDraft } from '../../lib/messages/drafts'
-import { baseType, pickProblem, roundType } from '../../lib/messages/files'
-import { formatSize } from '../../lib/messages/format'
-import { isVideo, planVideo, readVideo, recordedSince } from '../../lib/messages/video'
-import { sessionGeneration } from '../../lib/session'
-import { typeOfFile } from '../../lib/uploads'
 import { CircleRecorder, type Hold } from './CircleRecorder'
 import styles from './Messages.module.css'
 import { VideoChip } from './VideoMessage'
@@ -27,7 +27,7 @@ const HOLD_MS = 250
 type Props = {
   /** Whose draft it is: what isn't sent stays for when the conversation is opened again. */
   conversationId: string
-  onSend: (text: string, files: File[], sticker?: import('../../lib/stickers').StickerRef) => void
+  onSend: (text: string, files: File[], sticker?: import('@pletyvo/core/stickers').StickerRef) => void
   /** Why nothing can be sent now; the field stays, disabled. */
   disabledReason?: string
   /** Files can't be sent yet (a request that waits): why. */

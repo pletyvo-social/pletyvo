@@ -1,10 +1,11 @@
+import { ApiError } from '@pletyvo/api-client/api'
+import { deletePost, getPost } from '@pletyvo/core/posts'
+import type { Post } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import { ApiError } from '../lib/api'
-import { deletePost, getPost, type Post } from '../lib/posts'
 import { PostPage } from './PostPage'
 
 declare global {
@@ -12,8 +13,8 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('../lib/posts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/posts')>()),
+vi.mock('@pletyvo/core/posts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pletyvo/core/posts')>()),
   getPost: vi.fn(),
   deletePost: vi.fn(),
 }))
@@ -27,8 +28,8 @@ vi.mock('../components/Comments', async () => {
   }
 })
 
-vi.mock('../lib/myProfile', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/myProfile')>()),
+vi.mock('@pletyvo/core/myProfile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pletyvo/core/myProfile')>()),
   useMyProfile: () => ({ profile: { handle: '@me@example.org' } }),
 }))
 
@@ -99,6 +100,7 @@ describe('PostPage', () => {
           { initialEntries: ['/p/p1'] },
           createElement(Where),
           createElement(Link, { to: '/elsewhere' }, 'leave'),
+          createElement(Link, { to: '/p/p2' }, 'another'),
           createElement(
             Routes,
             null,
@@ -128,6 +130,18 @@ describe('PostPage', () => {
     await act(async () => host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
     expect(getPost).toHaveBeenCalledTimes(2)
     expect(host.querySelector('article')).not.toBeNull()
+  })
+
+  it('shows the other post once its address opens here, whichever answers last', async () => {
+    const answers: Record<string, (post: Post) => void> = {}
+    vi.mocked(getPost).mockImplementation((id) => new Promise((resolve) => (answers[id] = resolve)))
+    await render()
+    act(() => host.querySelector<HTMLAnchorElement>('a[href="/p/p2"]')!.click())
+    await act(async () => answers.p1({ ...post, content: '<p>One</p>' }))
+    expect(host.querySelector('article')).toBeNull()
+    await act(async () => answers.p2({ ...post, id: 'p2', content: '<p>Two</p>' }))
+    expect(host.querySelector('article')!.textContent).toContain('Two')
+    expect(vi.mocked(getPost).mock.calls).toEqual([['p1'], ['p2']])
   })
 
   it('shows the post with its comments open and without taking the focus', async () => {

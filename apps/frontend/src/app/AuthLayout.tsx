@@ -1,3 +1,5 @@
+import { ApiError } from '@pletyvo/api-client/api'
+import { InstanceContext, loadInstance, RULES_PATH, useInstance, type InstanceInfo } from '@pletyvo/core/instance'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Outlet, useLocation } from 'react-router'
@@ -7,8 +9,6 @@ import { Icon, type IconName } from '../components/Icon'
 import { LanguageSelect } from '../components/LanguageSelect'
 import { Logo } from '../components/Logo'
 import { RulesLink } from '../components/RulesLink'
-import { ApiError } from '../lib/api'
-import { InstanceContext, loadInstance, RULES_PATH, useInstance, type InstanceInfo } from '../lib/instance'
 import { OfferAcceptContext } from '../lib/rulesAcceptance'
 import pageStyles from '../pages/AuthPage.module.css'
 import styles from './AuthLayout.module.css'
@@ -107,9 +107,20 @@ function AuthBody() {
 
 type GateState = { status: 'loading' } | { status: 'ready'; info: InstanceInfo } | { status: 'failed'; message: string }
 
+/**
+ * In development `?registration=closed` (or `open`) overrides the server's
+ * answer, so both states of the sign-up page can be checked without
+ * restarting the backend.
+ */
+function asAsked(info: InstanceInfo, search: string): InstanceInfo {
+  const flag = import.meta.env.DEV ? new URLSearchParams(search).get('registration') : null
+  return flag === 'closed' || flag === 'open' ? { ...info, registrationOpen: flag === 'open' } : info
+}
+
 /** Loads `GET /api/v1/instance` for the pages under it, and says so when it can't. */
 function InstanceGate({ children }: { children: ReactNode }) {
   const { t, i18n } = useTranslation()
+  const { search } = useLocation()
   const [state, setState] = useState<GateState>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
 
@@ -128,7 +139,7 @@ function InstanceGate({ children }: { children: ReactNode }) {
     }
   }, [attempt, i18n])
 
-  if (state.status === 'ready') return <InstanceContext value={state.info}>{children}</InstanceContext>
+  if (state.status === 'ready') return <InstanceContext value={asAsked(state.info, search)}>{children}</InstanceContext>
 
   return (
     <div className={styles.body}>

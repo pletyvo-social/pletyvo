@@ -1,3 +1,4 @@
+import type { AvatarColor } from "@pletyvo/core/views";
 import {
   type ComponentProps,
   type CSSProperties,
@@ -28,7 +29,7 @@ import {
   type Zoom,
 } from "../lib/photoGesture";
 import { ActorAvatar } from "./ActorAvatar";
-import { Avatar, type AvatarColor } from "./Avatar";
+import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 import styles from "./PhotoViewer.module.css";
 

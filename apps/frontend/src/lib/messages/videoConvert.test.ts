@@ -1,5 +1,5 @@
+import type { VideoFacts } from '@pletyvo/core/messages/video'
 import { describe, expect, it, vi } from 'vitest'
-import type { VideoFacts } from './video'
 import { convertVideo } from './videoConvert'
 
 const conversion = vi.hoisted(() => ({ started: () => {}, init: Promise.resolve(), execute: vi.fn(async () => {}), cancel: vi.fn(async () => {}) }))

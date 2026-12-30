@@ -1,3 +1,11 @@
+import {
+  type E2eeState,
+  loadE2ee,
+  recoverWith,
+  recoveryKeySaved,
+  setUpMessages,
+  startOver,
+} from '@pletyvo/core/e2ee/account'
 import { E2eeError } from '@pletyvo/e2ee'
 import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -7,14 +15,6 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Icon } from '../../components/Icon'
 import { TextAreaField } from '../../components/TextAreaField'
 import { TextField } from '../../components/TextField'
-import {
-  type E2eeState,
-  loadE2ee,
-  recoverWith,
-  recoveryKeySaved,
-  setUpMessages,
-  startOver,
-} from '../../lib/e2ee/account'
 import { messagingErrorText } from './errors'
 import styles from './Setup.module.css'
 

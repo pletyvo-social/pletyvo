@@ -1,19 +1,29 @@
+import { openConversation } from '@pletyvo/core/messages/api'
+import { recipientOf } from '@pletyvo/core/messages/format'
+import { useMyProfile } from '@pletyvo/core/myProfile'
+import { usePaged } from '@pletyvo/core/usePaged'
+import { useSettled } from '@pletyvo/core/useSettled'
+import { actorName, serverOf } from '@pletyvo/core/views'
+import type { FriendView } from '@pletyvo/types'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { ActorAvatar } from '../../components/ActorAvatar'
 import { Button } from '../../components/Button'
 import { TextField } from '../../components/TextField'
-import { api } from '../../lib/api'
-import { openConversation } from '../../lib/messages/api'
-import { recipientOf } from '../../lib/messages/format'
-import { useMyProfile } from '../../lib/myProfile'
-import { actorName, type FriendView, type Page, serverOf } from '../../lib/views'
 import { isNotFederated, messagingErrorText } from './errors'
 import styles from './Messages.module.css'
 
 /** Wait this long after the last keystroke before looking friends up. */
 const SEARCH_DELAY = 300
+/** Friends offered at once. */
+const OFFERED = 8
+
+/** Friends of the name typed; any while nothing is, or an address. */
+function friendsPath(typed: string) {
+  const query = typed.trim().replace(/^@/, '')
+  return query && !query.includes('@') ? `/friends?${new URLSearchParams({ query })}` : '/friends'
+}
 
 /** "New conversation": to a friend found by name, or to anyone by address. */
 export function NewConversationDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -23,7 +33,12 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
   const navigate = useNavigate()
   const { profile } = useMyProfile()
   const [typed, setTyped] = useState('')
-  const [friends, setFriends] = useState<FriendView[]>([])
+  // Those found before stay until others are, also while the dialog is closed.
+  const { items: friends } = usePaged<FriendView>(
+    useSettled(open ? friendsPath(typed) : null, SEARCH_DELAY),
+    OFFERED,
+    (friend) => friend.actor.id,
+  )
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<{ error: unknown; remote: boolean; typedServer?: string } | null>(null)
 
@@ -37,24 +52,6 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
     }
     if (!open && dialog.open) dialog.close()
   }, [open])
-
-  useEffect(() => {
-    if (!open) return
-    let live = true
-    const query = typed.trim().replace(/^@/, '')
-    const timer = setTimeout(() => {
-      const params = new URLSearchParams({ limit: '8' })
-      if (query && !query.includes('@')) params.set('query', query)
-      api<Page<FriendView>>(`/friends?${params}`).then(
-        (page) => live && setFriends(page.items),
-        () => live && setFriends([]),
-      )
-    }, SEARCH_DELAY)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [typed, open])
 
   const write = (handle: string, typedByHand = false) => {
     setBusy(handle)

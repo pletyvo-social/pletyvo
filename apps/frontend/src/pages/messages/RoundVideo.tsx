@@ -1,9 +1,11 @@
+import type { FileRef, VideoInfo } from '@pletyvo/core/messages/files'
+import { markPlayed, usePlayed } from '@pletyvo/core/messages/played'
+import { formatDuration } from '@pletyvo/core/time'
+import type { MessageAttachment } from '@pletyvo/types'
 import { type ReactNode, type Ref, type RefObject, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Icon } from '../../components/Icon'
-import type { MessageAttachment } from '../../lib/messages/api'
-import type { FileRef, VideoInfo } from '../../lib/messages/files'
 import {
   addRound,
   cornerNow,
@@ -19,8 +21,6 @@ import {
   usePlaysByItself,
   useSounding,
 } from '../../lib/messages/playback'
-import { markPlayed, usePlayed } from '../../lib/messages/played'
-import { formatDuration } from '../../lib/time'
 import { useAttachment, useFacts, useInView, useObjectUrl, useSource } from './attachments'
 import { messagingErrorText } from './errors'
 import { focusThread } from './threadFocus'
@@ -378,4 +378,3 @@ export function RoundPreview({ file, part }: { file: File; part: number | null }
     </div>
   )
 }
-

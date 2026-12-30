@@ -24,6 +24,10 @@
 | --- | --- |
 | `apps/frontend` | Вебзастосунок: React, TypeScript, Vite, React Router, i18next, vite-plugin-pwa |
 | `apps/backend` | API та ActivityPub-сервер: NestJS, TypeORM, PostgreSQL, Redis, BullMQ, Fedify |
+| `packages/core` | `@pletyvo/core`, логіка вебзастосунку без його сторінок: дані сервера, власний стан застосунку, зашифровані повідомлення на пристрої |
+| `packages/api-client` | `@pletyvo/api-client`, клієнт API: запити, сесія, надсилання файлів, потік подій |
+| `packages/types` | `@pletyvo/types`, те, що надсилає й приймає API |
+| `packages/i18n` | `@pletyvo/i18n`, тексти інтерфейсу англійською та українською |
 | `packages/e2ee` | `@pletyvo/e2ee`, шифрування приватних повідомлень, працює лише на пристрої; бекенд використовує його у своїх тестах |
 | `docs` | Цей сайт (VitePress) |
 | `.github/workflows` | CI для кожного застосунку та розгортання цієї документації |
@@ -32,7 +36,7 @@
 
 **Бекенд.** NestJS (лише ESM) з першосторонніми пакетами Nest скрізь, де вони є: `@nestjs/typeorm` з PostgreSQL 18, `@nestjs/authentication` та `@nestjs/authorization`, `@nestjs/config`, `@nestjs/i18n`, `@nestjs/throttler`, `@nestjs/storage` для медіа, `@nestjs/mail`, `@nestjs/event-emitter`, `@nestjs/schedule`, `@nestjs/bullmq` для Web Push, листів і копій зображень з інших серверів, `@nestjs/outbox` для того, що надсилається іншим серверам, `@nestjs/terminus` і `@nestjs/swagger`. Вхідні дані скрізь перевіряє Zod. Федерацію (ActivityPub, WebFinger, NodeInfo) обробляє [Fedify](https://fedify.dev), його кеш і черга доставки — у Redis 8. Тести на Vitest.
 
-**Фронтенд.** React 19 і Vite, React Router, i18next з типізованими ключами, кольори лише через CSS-змінні (`--color-*`), шрифти Inter і Comfortaa з власного сервера, vite-plugin-pwa (Workbox) для маніфесту й service worker. Модульні тести на Vitest у jsdom.
+**Фронтенд.** React 19 і Vite, React Router, TanStack Query для даних сервера й Zustand для власного стану застосунку ([Що спільного в застосунків](./architecture#що-спільного-в-застосунків)), i18next з типізованими ключами, кольори лише через CSS-змінні (`--color-*`), шрифти Inter і Comfortaa з власного сервера, vite-plugin-pwa (Workbox) для маніфесту й service worker. Модульні тести на Vitest у jsdom.
 
 **Шифрування.** Приватні повідомлення шифруються й розшифровуються на пристрої, ніколи на сервері: `packages/e2ee` містить постквантові гібриди (ML-KEM-768 з X25519, Ed25519 з ML-DSA-65) і AES-256-GCM, на основі [noble](https://paulmillr.com/noble/). Його формати байтів закріплено тестовими векторами. Від чого воно захищає — у [Зашифрованих повідомленнях](./encrypted-messages.md).
 
@@ -66,7 +70,7 @@ pnpm --filter docs docs:dev
 | --- | --- |
 | `apps/backend` | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e` (потрібен `pnpm db:up`), і `pnpm openapi` після зміни маршруту |
 | `apps/frontend` | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` |
-| `packages/e2ee` | `pnpm lint`, `pnpm typecheck`, `pnpm test` (перевіряє й збережені вектори) |
+| Кожна тека в `packages` | `pnpm lint`, `pnpm typecheck`, `pnpm test` (`types` не має тестів; тести `e2ee` перевіряють і збережені вектори) |
 | Корінь репозиторію | `pnpm --filter docs docs:build` для цієї документації (падає на битих посиланнях) |
 
 Правила бекенду для контриб'юторів і агентів — у [`apps/backend/AGENTS.md`](https://github.com/pletyvo-social/pletyvo/blob/main/apps/backend/AGENTS.md). Коротко: валідація — Zod, схема змінюється лише через написані вручну міграції, ідентифікатори — UUIDv7, кожна нова змінна середовища документується одразу в трьох місцях, а кожен маршрут API описано через `@ApiRoute()`, тож OpenAPI-файл і guard'и не можуть розійтися.

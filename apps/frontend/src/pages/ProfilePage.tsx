@@ -1,3 +1,12 @@
+import { ApiError, errorText } from "@pletyvo/api-client/api";
+import { albumPath, photosPath } from "@pletyvo/core/albums"
+import { friendsCountAfter } from "@pletyvo/core/friends";
+import { ACCENT_TOKEN, initialOf, useMyProfile } from "@pletyvo/core/myProfile"
+import { publishPost } from "@pletyvo/core/posts"
+import { usePosts } from "@pletyvo/core/usePosts";
+import { useResource } from "@pletyvo/core/useResource";
+import { actorName, avatarColorOf, serverOf } from "@pletyvo/core/views"
+import type { AlbumList, Friendship, Post, ProfileSection, ProfileView } from '@pletyvo/types'
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
@@ -14,25 +23,6 @@ import type { PhotoAbout } from "../components/PhotoViewer";
 import { PendingPosts } from "../components/PendingPosts";
 import { PostStream } from "../components/PostStream";
 import { VerifiedBadge } from "../components/VerifiedBadge";
-import { albumPath, type AlbumList, photosPath } from "../lib/albums";
-import { ApiError, errorText } from "../lib/api";
-import { friendsCountAfter } from "../lib/friends";
-import {
-  ACCENT_TOKEN,
-  initialOf,
-  useMyProfile,
-  type ProfileSection,
-} from "../lib/myProfile";
-import { type Post, publishPost } from "../lib/posts";
-import { usePosts } from "../lib/usePosts";
-import { useResource } from "../lib/useResource";
-import {
-  actorName,
-  avatarColorOf,
-  serverOf,
-  type Friendship,
-  type ProfileView,
-} from "../lib/views";
 import page from "./Page.module.css";
 import styles from "./ProfilePage.module.css";
 

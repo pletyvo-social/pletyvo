@@ -1,9 +1,10 @@
+import { setLiked, setPinned, sharePost } from '@pletyvo/core/posts'
+import type { Post } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import { setLiked, setPinned, sharePost, type Post } from '../lib/posts'
 import { PostCard } from './PostCard'
 
 declare global {
@@ -11,16 +12,16 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('../lib/posts', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/posts')>()),
+vi.mock('@pletyvo/core/posts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pletyvo/core/posts')>()),
   setLiked: vi.fn(),
   setPinned: vi.fn(),
   sharePost: vi.fn(),
 }))
 
 // Only the handle is read, to word the delete dialog.
-vi.mock('../lib/myProfile', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/myProfile')>()),
+vi.mock('@pletyvo/core/myProfile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@pletyvo/core/myProfile')>()),
   useMyProfile: () => ({ profile: { handle: '@me@example.org' } }),
 }))
 

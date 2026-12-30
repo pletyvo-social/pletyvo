@@ -1,5 +1,5 @@
+import type { Image } from '@pletyvo/types'
 import { type ReactNode, useState } from 'react'
-import type { Image } from '../lib/views'
 import { type PhotoAbout, PhotoViewer, type PhotoViewing } from './PhotoViewer'
 import styles from './PhotoButton.module.css'
 

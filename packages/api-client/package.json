@@ -1,0 +1,29 @@
+{
+  "name": "@pletyvo/api-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Talks to a Pletyvo server for the apps: requests, the sign-in and its refresh, uploads and the live stream. Each app hands in its platform.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "oxlint src"
+  },
+  "dependencies": {
+    "@pletyvo/types": "workspace:*"
+  },
+  "peerDependencies": {
+    "i18next": "^27.2.15"
+  },
+  "devDependencies": {
+    "@pletyvo/i18n": "workspace:*",
+    "i18next": "^27.2.15",
+    "oxlint": "^1.98.0",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,5 +1,5 @@
+import { retentionParts } from '@pletyvo/core/messages/retention'
 import type { TFunction } from 'i18next'
-import { retentionParts } from '../../lib/messages/retention'
 
 /** How long `value` is, as a sentence names it ("a week", "30 minutes"); null for off or what is no retention. */
 export function retentionTime(t: TFunction, value: string): string | null {

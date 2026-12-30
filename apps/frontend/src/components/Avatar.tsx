@@ -1,9 +1,7 @@
+import type { AvatarColor } from '@pletyvo/core/views'
 import type { CSSProperties } from 'react'
 import styles from './Avatar.module.css'
 import { BannedAvatar } from './BannedAvatar'
-
-/** Letter avatar backgrounds are theme tokens, so they follow the palette. */
-export type AvatarColor = 'header' | 'active' | 'neutral' | 'badge' | 'header-control'
 
 type Props = {
   initial: string
