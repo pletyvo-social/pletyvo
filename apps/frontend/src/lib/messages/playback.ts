@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
+import { createStore, useStore } from 'zustand'
 
 /*
  * What plays on the messages page: one video at a time has sound, and
@@ -13,50 +14,42 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react'
  */
 export type Sound = 'coming' | 'on'
 
-let sounding: { id: string; as: Sound } | null = null
-let covers = 0
-const listeners = new Set<() => void>()
-
-function changed() {
-  for (const listener of listeners) listener()
+type Playback = {
+  /** The video that has the sound. */
+  sounding: { id: string; as: Sound } | null
+  /** How many things cover the thread. */
+  covers: number
+  /** Where the thread shows a round video that plays out of its view. */
+  corner: HTMLElement | null
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
+const store = createStore<Playback>()(() => ({ sounding: null, covers: 0, corner: null }))
+const soundingNow = () => store.getState().sounding
 
 /** Gives the sound to video `id`: the one that had it goes on without. */
 export function takeSound(id: string, as: Sound = 'coming'): void {
-  if (sounding?.id === id) return
-  sounding = { id, as }
-  changed()
+  if (soundingNow()?.id !== id) store.setState({ sounding: { id, as } })
 }
 
 /** Video `id` has had the time to come into view. */
 export function settleSound(id: string): void {
-  if (sounding?.id !== id || sounding.as === 'on') return
-  sounding = { id, as: 'on' }
-  changed()
+  if (soundOf(id) === 'coming') store.setState({ sounding: { id, as: 'on' } })
 }
 
 /** Whether the thread is to show a video that was given the sound, and not to follow its end. */
-export const isSoundComing = () => sounding?.as === 'coming'
+export const isSoundComing = () => soundingNow()?.as === 'coming'
 
 /** `id` needs the sound no more. */
 export function leaveSound(id: string): void {
-  if (sounding?.id !== id) return
-  sounding = null
-  changed()
+  if (soundOf(id)) store.setState({ sounding: null })
 }
 
 /** How video `id` has the sound; null when it hasn't. */
-export function useSounding(id: string): Sound | null {
-  const mine = useCallback(() => (sounding?.id === id ? sounding.as : null), [id])
-  return useSyncExternalStore(subscribe, mine, mine)
+function soundOf(id: string): Sound | null {
+  const sounding = soundingNow()
+  return sounding?.id === id ? sounding.as : null
 }
+export const useSounding = (id: string): Sound | null => useStore(store, () => soundOf(id))
 
 let element: HTMLVideoElement | null = null
 
@@ -99,34 +92,27 @@ export function roundAfter(id: string): string | null {
 }
 
 /** The round video that has the sound, where it stands in the thread. */
-export const soundingBox = (): Element | null => (sounding && rounds.get(sounding.id)) || null
-
-let corner: HTMLElement | null = null
-
-/** A ref for where the thread shows a round video that plays out of its view. */
-export function setCorner(place: HTMLElement | null) {
-  corner = place
-  changed()
+export function soundingBox(): Element | null {
+  const sounding = soundingNow()
+  return (sounding && rounds.get(sounding.id)) ?? null
 }
 
-export const cornerNow = () => corner
-export const useCorner = () => useSyncExternalStore(subscribe, cornerNow, cornerNow)
+/** A ref for where the thread shows a round video that plays out of its view. */
+export const setCorner = (corner: HTMLElement | null) => store.setState({ corner })
+
+export const cornerNow = () => store.getState().corner
+export const useCorner = () => useStore(store, cornerNow)
 
 /** The thread is covered while the component shows and `on`. */
 export function useCover(on: boolean): void {
   useEffect(() => {
     if (!on) return
-    covers++
-    changed()
-    return () => {
-      covers--
-      changed()
-    }
+    store.setState(({ covers }) => ({ covers: covers + 1 }))
+    return () => store.setState(({ covers }) => ({ covers: covers - 1 }))
   }, [on])
 }
 
-const isCovered = () => covers > 0
-export const useCovered = () => useSyncExternalStore(subscribe, isCovered, isCovered)
+export const useCovered = () => useStore(store, ({ covers }) => covers > 0)
 
 function onVisibility(listener: () => void) {
   document.addEventListener('visibilitychange', listener)
