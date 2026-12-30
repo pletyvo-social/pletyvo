@@ -358,8 +358,8 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0
       '@fontsource/comfortaa':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@hcaptcha/react-hcaptcha':
         specifier: ^2.2.0
         version: 2.2.0
@@ -1456,8 +1456,8 @@ packages:
   '@fontsource-variable/inter@6.0.0':
     resolution: {integrity: sha512-sMmOXLk3u91uicB3uoUosbHxmCsVDkUmoLLWerjtW84E7GM7+l7UWnL88QpLGBu+Q+LSVGRUAke1POLzaTCFng==}
 
-  '@fontsource/comfortaa@5.3.1':
-    resolution: {integrity: sha512-3uVQwVrnKzJWL5Y8NAKOMQXb91glk/f9fUJLjN+3x2a/Z3nA/weCYrtmFaXUNMbd2BB2odsY178Z1me67wz33A==}
+  '@fontsource/comfortaa@6.0.1':
+    resolution: {integrity: sha512-tS/BVdpUrZ6mrSLRTnk6XqsN/pDMPzE82zEPAt4r52jBaLnZgnF/LAFtQ9OEq8n0ioEE/39GHZat/DGops0Cyw==}
 
   '@hcaptcha/react-hcaptcha@2.2.0':
     resolution: {integrity: sha512-/HrPgNLRrJziLrh2s+qFRO33ubBSuHn9sdNsQcP0wQElpORxlpR6wnq3X9j/bZGd+uQtYIvPl4QSU2la+Jl9Hg==}
@@ -7689,7 +7689,7 @@ snapshots:
 
   '@fontsource-variable/inter@6.0.0': {}
 
-  '@fontsource/comfortaa@5.3.1': {}
+  '@fontsource/comfortaa@6.0.1': {}
 
   '@hcaptcha/react-hcaptcha@2.2.0': {}
 
