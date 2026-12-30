@@ -6,7 +6,7 @@ import { askedServer, type AskedServer } from '../../test/askedServer'
 import { tokenFor } from '../../test/session'
 import { clearSession, signedIn } from '../session'
 import { sessionClient } from './client'
-import { type Read, useRead } from './useRead'
+import { moment, type Read, useRead } from './useRead'
 
 const lost = new Error('lost')
 
@@ -295,6 +295,102 @@ describe('useRead', () => {
     open({ page: null })
     expect(now()).toBe('loading')
     expect(server.asked).toEqual([])
+  })
+
+  it('takes changes to what it shows on the way back, and keeps it when that read fails', async () => {
+    open({ page: '/a' })
+    await server.answer('/a', 'one')
+    open({ page: '/b' })
+    open({ page: '/a' })
+    act(() => places.page.edit((value) => `${value}!`))
+    await server.fail('/a', lost)
+    expect(now()).toBe('one!')
+  })
+
+  it('holds what it showed only until something else shows', async () => {
+    const held = () => sessionClient().getQueryCache().getAll().map((query) => query.queryKey.at(-1))
+    open({ page: '/a' })
+    await server.answer('/a', 'a')
+    open({ page: '/b' })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)))
+    expect(held()).toEqual(['/a', '/b'])
+    await server.answer('/b', 'b')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)))
+    expect(held()).toEqual(['/b'])
+  })
+
+  it('doesn’t go back to what it showed before it started over', async () => {
+    open({ page: '/a' })
+    await server.answer('/a', 'one')
+    act(() => places.page.restart())
+    open({ page: '/b' })
+    open({ page: '/a' })
+    expect(now()).toBe('loading')
+
+    await server.answer('/a', 'one')
+    act(() => places.page.restart())
+    await server.answer('/a', 'two')
+    open({ page: '/b' })
+    open({ page: '/a' })
+    expect(now()).toBe('two')
+  })
+
+  it('doesn’t go back to what the last sign-in showed', async () => {
+    signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
+    open({ page: '/a' })
+    await server.answer('/a', 'mine')
+    open({ page: '/b' })
+    signedIn({ accessToken: tokenFor('taras'), expiresIn: 900 })
+    shown = []
+    open({ page: '/a' })
+    expect(shown.join()).not.toContain('mine')
+  })
+
+  describe('saved()', () => {
+    it('asks for nothing when every read answered before the change began', async () => {
+      open({ page: '/a' })
+      await server.answer('/a', 'one')
+      const began = moment()
+      act(() => places.page.saved(began))
+      expect(server.asked).toEqual(['GET /a'])
+    })
+
+    it('reads again when a read was under way, and drops that one’s answer', async () => {
+      open({ page: '/a' })
+      await server.answer('/a', 'one')
+      const began = moment()
+      act(() => void places.page.refresh())
+      act(() => {
+        places.page.edit((value) => `${value}, changed`)
+        places.page.saved(began)
+      })
+      expect(server.asked).toHaveLength(3)
+      await server.answer('/a', 'one')
+      expect(now()).toBe('one, changed')
+      await server.answer('/a', 'changed')
+      expect(now()).toBe('changed')
+    })
+
+    it('reads again when a read answered since the change began', async () => {
+      open({ page: '/a' })
+      await server.answer('/a', 'one')
+      const began = moment()
+      act(() => void places.page.refresh())
+      await server.answer('/a', 'one')
+      act(() => places.page.saved(began))
+      expect(server.asked).toHaveLength(3)
+    })
+
+    it('reads again when it was still loading, and shows only that answer', async () => {
+      open({ page: '/a' })
+      const began = moment()
+      act(() => places.page.saved(began))
+      expect(server.asked).toHaveLength(2)
+      await server.answer('/a', 'older')
+      expect(now()).toBe('loading')
+      await server.answer('/a', 'newer')
+      expect(now()).toBe('newer')
+    })
   })
 
   it('leaves nothing behind once every place is closed', async () => {

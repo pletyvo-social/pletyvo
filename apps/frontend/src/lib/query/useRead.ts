@@ -1,5 +1,5 @@
-import { hashKey, type QueryFunctionContext, QueryObserver } from '@tanstack/react-query'
-import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { hashKey, type QueryClient, type QueryFunctionContext, QueryObserver } from '@tanstack/react-query'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { scoped, sessionClient } from './client'
 
 export type Loaded<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'failed'; error: unknown }
@@ -14,6 +14,12 @@ export type Read<T> = {
   refresh: () => Promise<void>
   /** Changes the loaded copy, wherever it is shown; nothing while there is none here. */
   edit: (change: (value: T) => T) => void
+  /**
+   * Something this shows was just changed on the server, by a call that began
+   * at `moment()`. Reads again if a read may have missed it: one under way, or
+   * one that answered meanwhile.
+   */
+  saved: (began: number) => void
 }
 
 /** `at` numbers the answers, good or bad, in the order they came. */
@@ -27,6 +33,9 @@ type Copy<T> = { value: T; at: number; failure?: Failure }
 
 /** How many answers came so far. */
 let answers = 0
+
+/** Now, among the answers: for `saved()`. */
+export const moment = () => answers
 
 /**
  * What the server says to `question`, as the cache keeps it. Taking the
@@ -49,7 +58,9 @@ async function copyOf<T>({ client, queryKey, signal }: QueryFunctionContext, que
  * shows it. Places that show the same thing share the copy, and one request
  * when they open together. Still, each shows only what came since it opened
  * (or changed its key, or started over): a page that opens says "loading",
- * then what the server says to it now, never what another page had.
+ * then what the server says to it now, never what another page had. A place
+ * that goes back to a key before the next one showed anything goes on from
+ * what it had there, while that is read again.
  *
  * `read` gets the value on screen when it's read again by `refresh()`, and
  * nothing when it starts. With `key` null, nothing is read.
@@ -75,9 +86,12 @@ export function useRead<T>(key: readonly string[] | null, read: (shown?: T) => P
 
   const [starts, setStarts] = useState(0)
   const [opened, setOpened] = useState({ observer, starts, after: answers })
+  /** What this place showed last, kept until something else shows. */
+  const [last, setLast] = useState<{ client: QueryClient; hash: string; observer: typeof observer; starts: number; after: number } | null>(null)
   let { after } = opened
   if (opened.observer !== observer || opened.starts !== starts) {
-    after = answers
+    const back = last?.client === client && last.hash === hash && last.starts === starts
+    after = back ? last.after : answers
     setOpened({ observer, starts, after })
   }
   /** The copy or the failure, unless it's from before this place opened. */
@@ -103,6 +117,10 @@ export function useRead<T>(key: readonly string[] | null, read: (shown?: T) => P
   }, [starts])
 
   const value = since(copy)
+  if (value && (last?.observer !== observer || last.starts !== starts)) setLast({ client, hash, observer, starts, after })
+  // The cache drops a copy that nothing subscribes to.
+  useEffect(() => last?.observer.subscribe(() => undefined), [last])
+
   const failed = since(copy?.failure) ?? since(failure)
   const now = () => since(client.getQueryData<Copy<T>>(queryKey))?.value
   return {
@@ -115,5 +133,9 @@ export function useRead<T>(key: readonly string[] | null, read: (shown?: T) => P
         const shown = since(held)
         return shown && { ...shown, value: change(shown.value) }
       }),
+    saved: (began) => {
+      const query = client.getQueryState<Copy<T>>(queryKey)
+      if (query?.fetchStatus === 'fetching' || (query?.data?.at ?? 0) > began) void ask(now())
+    },
   }
 }

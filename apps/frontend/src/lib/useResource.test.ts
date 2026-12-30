@@ -74,6 +74,28 @@ describe('useResource', () => {
     expect(server.asked).toEqual(['GET /a', 'GET /b', 'GET /a'])
   })
 
+  it('goes on from what it showed when it comes back before the other path answered, and reads it again', async () => {
+    open('/a')
+    await server.answer('/a', { name: 'a' })
+    act(() => resource.update((thing) => ({ name: `${thing.name}!` })))
+    open('/b')
+    expect(resource.loaded).toEqual({ status: 'loading' })
+    open('/a')
+    expect(resource.loaded).toEqual(ready('a!'))
+    expect(server.asked).toEqual(['GET /a', 'GET /b', 'GET /a'])
+    await server.answer('/a', { name: 'a2' })
+    expect(resource.loaded).toEqual(ready('a2'))
+  })
+
+  it('says "loading" when it comes back after the other path answered', async () => {
+    open('/a')
+    await server.answer('/a', { name: 'a' })
+    open('/b')
+    await server.answer('/b', { name: 'b' })
+    open('/a')
+    expect(resource.loaded).toEqual({ status: 'loading' })
+  })
+
   it('keeps what it shows when an older path’s answer comes last', async () => {
     open('/a')
     open('/b')
