@@ -1,0 +1,9 @@
+node_modules/
+
+# Expo makes these from app.config.ts, modules/ and targets/.
+/ios
+/android
+.expo/
+/dist
+/build
+expo-env.d.ts

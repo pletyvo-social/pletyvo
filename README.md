@@ -115,6 +115,7 @@ It is a non-commercial, open-source project from Ukraine, built in English and U
 
 - **Monorepo:** pnpm workspaces
 - **Frontend:** React, TypeScript, Vite, React Router, TanStack Query, Zustand, i18next, vite-plugin-pwa (Workbox). Self-hosted Inter and Comfortaa fonts
+- **Phone app** (in the works): React Native with Expo, for iPhone and Android, over the same packages as the web app ([`apps/mobile`](apps/mobile))
 - **Backend:** NestJS, TypeORM, PostgreSQL, Redis and BullMQ, a transactional outbox for what other servers are sent
 - **Federation:** ActivityPub (WebFinger, NodeInfo, actors) via Fedify
 - **Push relay:** a small Node service that passes encrypted notifications on to iPhones and keeps nothing ([`apps/push-relay`](apps/push-relay))

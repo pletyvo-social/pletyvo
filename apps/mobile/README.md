@@ -1,0 +1,50 @@
+# Pletyvo for iPhone and Android
+
+React Native with Expo and TypeScript. The app has its own screens and the code for the phone; the logic it shares with the web app is in `packages/` ([What the apps share](../../docs/guide/architecture.md#what-the-apps-share)). Why it is built this way: [record 4](../../docs/adr/0004-phone-app-stack.md).
+
+## What you need
+
+Beside Node.js and pnpm ([`.nvmrc`](../../.nvmrc)):
+
+- **iPhone:** a Mac with Xcode 27 and [CocoaPods](https://cocoapods.org). If `xcode-select -p` doesn't name Xcode, set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
+- **Android:** JDK 17 and Google's Android tools, with `ANDROID_HOME` naming their folder: platform 37, build tools 37.0.0, NDK 28.2.13676358, CMake 3.22.1, platform tools and an emulator.
+
+No Expo account and no Firebase project are needed. Every script here sets `EXPO_NO_TELEMETRY=1`.
+
+## Running it
+
+```sh
+pnpm --filter mobile ios        # builds the app and opens it in the simulator
+pnpm --filter mobile android    # the same in the emulator
+pnpm --filter mobile start      # later: only the JavaScript, for an app that is installed
+```
+
+The first build takes about 10 minutes. Expo makes the native projects, `ios/` and `android/`, from `app.config.ts`. They aren't in the repository, and changes made in them by hand are lost: delete them after a change in `app.config.ts`, `modules/`, `targets/` or the native libraries, and the next build makes them again.
+
+These builds may talk to a server on this computer over `http`, because the scripts set `PLETYVO_PLAIN_HTTP=1`. A build without it takes `https` only, and that is the one to give to people.
+
+## Structure
+
+- `src/app/`: the routes of Expo Router and nothing else. Each file shows one screen, under the web app's path.
+- `src/device/`: what the phone does for the shared packages: storage, secrets, files, encryption.
+- `device-tests/`: tests that run inside the app on a phone.
+- `assets/`: icons. The PNGs are made from the SVGs beside them: `rsvg-convert -w 1024 -h 1024 icon.svg -o icon.png`.
+
+`shared-copies.js` makes the packages use the app's copies of React, TanStack Query, Zustand and i18next, in Metro as in Jest. Two copies of React in one app break its hooks.
+
+## Tests
+
+```sh
+pnpm --filter mobile test               # Jest, *.test.ts beside the code
+pnpm --filter mobile typecheck
+pnpm --filter mobile lint
+pnpm --filter mobile test:device ios    # or android: on the simulator or emulator that is running
+```
+
+The last one builds the app with the tests of `packages/e2ee` in place of its screens and prints their results. Hermes, the JavaScript engine on phones, isn't the one that Node and browsers have, so passing there says little about a phone. Run it after a change in `packages/e2ee`, in `src/device/`, or to a new version of Expo.
+
+## Rules
+
+- Nothing in the app reports to anyone. `parts.test.ts` fails when a library for statistics, crash reports or updates over the air gets in, also as a part of another.
+- New libraries come with `pnpm exec expo install <name>`, which picks the version that fits this Expo.
+- What the system asks the person ("Pletyvo would like to use the camera") is in `locales/`, in both languages.

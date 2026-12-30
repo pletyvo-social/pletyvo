@@ -16,5 +16,7 @@ export function recipientOf(typed: string): string | null {
 export function formatSize(bytes: number, locale: string): string {
   if (bytes < 1000) return new Intl.NumberFormat(locale, { style: 'unit', unit: 'byte', unitDisplay: 'long' }).format(bytes)
   const [unit, value] = bytes >= 1_000_000 ? ['megabyte', bytes / 1_000_000] : ['kilobyte', bytes / 1000]
-  return new Intl.NumberFormat(locale, { style: 'unit', unit, maximumFractionDigits: 1 }).format(value)
+  const size = new Intl.NumberFormat(locale, { style: 'unit', unit, maximumFractionDigits: 1 }).format(value)
+  // The engine of the phone app (Hermes) writes "1.2MB" on an iPhone.
+  return size.replace(/(\d)(\p{L})/u, '$1\u00a0$2')
 }

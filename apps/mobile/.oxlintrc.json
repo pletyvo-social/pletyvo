@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "oxc"],
+  "ignorePatterns": ["ios", "android", "build", "dist", ".expo"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    // A browser's, not a phone's: React Native has some of them half made.
+    "no-restricted-globals": ["error", "window", "document", "navigator", "location", "localStorage", "sessionStorage", "indexedDB", "BroadcastChannel"]
+  }
+}

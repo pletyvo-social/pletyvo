@@ -8,6 +8,7 @@ Pletyvo: federated (ActivityPub) social network. pnpm monorepo, ESM everywhere, 
 
 - `apps/backend`: NestJS + TypeORM (PostgreSQL) + Redis/BullMQ. Its rules and commands are in `apps/backend/AGENTS.md`, which you must read and follow for backend work.
 - `apps/frontend`: React + Vite PWA (`src/sw.ts`), i18next. Conventions (themes as CSS variables, i18n, PWA) are in `apps/frontend/README.md`.
+- `apps/mobile`: the iPhone and Android app: React Native + Expo, TypeScript. Its screens and the phone's own code; the logic is in `packages`. Its rules are in `apps/mobile/README.md`.
 - `apps/push-relay`: a small Node service (no framework, no database, no build) that passes servers' encrypted pushes on to Apple for the iPhone app. Only the app's publisher runs it; `apps/push-relay/README.md` describes it.
 - `packages/core`: `@pletyvo/core`, the apps' logic without their screens: the server's data as hooks (TanStack Query), the app's own state (Zustand), encrypted messages, limits and wording.
 - `packages/api-client`: `@pletyvo/api-client`, the API's client: requests, session, uploads, live stream, and the `platform` object an app hands in.
@@ -42,6 +43,9 @@ pnpm --filter backend openapi                 # regenerate openapi.yaml after ro
 
 pnpm --filter @pletyvo/core test              # also typecheck, lint; the same in the other packages
 pnpm --filter push-relay test                 # also typecheck, lint; an Apple of its own on localhost
+pnpm --filter mobile test                     # Jest; also typecheck, lint
+pnpm --filter mobile ios                      # or android: builds the app, opens the simulator
+pnpm --filter mobile test:device ios          # or android: the encryption's tests inside the app
 
 # single test file
 pnpm --filter backend exec vitest run src/common/activity-log.spec.ts

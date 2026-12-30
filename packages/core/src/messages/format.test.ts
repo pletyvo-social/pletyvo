@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatSize, recipientOf } from './format'
 
 describe('recipientOf', () => {
@@ -23,5 +23,17 @@ describe('formatSize', () => {
     expect(formatSize(55, 'uk')).toBe('55 байтів')
     expect(formatSize(1_250, 'en')).toBe('1.3 kB')
     expect(formatSize(25_000_000, 'en')).toBe('25 MB')
+  })
+
+  describe('on a phone whose Intl leaves the space out', () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('puts one between the number and the unit', () => {
+      const format = vi.fn().mockReturnValueOnce('2,5МБ').mockReturnValueOnce('2.5MB').mockReturnValueOnce('5 байтів')
+      vi.stubGlobal('Intl', { NumberFormat: class { format = format } })
+      expect(formatSize(2_500_000, 'uk')).toBe('2,5\u00a0МБ')
+      expect(formatSize(2_500_000, 'en')).toBe('2.5\u00a0MB')
+      expect(formatSize(5, 'uk')).toBe('5 байтів')
+    })
   })
 })

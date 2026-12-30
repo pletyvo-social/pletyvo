@@ -24,6 +24,7 @@ A pnpm monorepo:
 | --- | --- |
 | `apps/frontend` | The web app: React, TypeScript, Vite, React Router, i18next, vite-plugin-pwa |
 | `apps/backend` | The API and the ActivityPub server: NestJS, TypeORM, PostgreSQL, Redis, BullMQ, Fedify |
+| `apps/mobile` | The iPhone and Android app (React Native, Expo), in the works |
 | `apps/push-relay` | A small Node service that passes notifications on to the iPhone app; only the app's publisher runs it ([Push notifications](./architecture#push-notifications)) |
 | `packages/core` | `@pletyvo/core`, the web app's logic without its pages: the server's data, the app's own state, encrypted messages on the device |
 | `packages/api-client` | `@pletyvo/api-client`, the API's client: requests, the session, uploads, the live stream |
