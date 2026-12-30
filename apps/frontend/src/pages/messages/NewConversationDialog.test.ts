@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
 import { MyProfileContext, type MyProfile, type MyProfileStore } from '../../lib/myProfile'
+import { clearSession, signedIn } from '../../lib/session'
+import { tokenFor } from '../../test/session'
 import { NewConversationDialog } from './NewConversationDialog'
 
 declare global {
@@ -14,6 +16,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 describe('NewConversationDialog', () => {
   let host: HTMLDivElement
   let root: Root
+  let show: (open: boolean) => void
   const onClose = vi.fn()
 
   beforeEach(async () => {
@@ -31,15 +34,17 @@ describe('NewConversationDialog', () => {
     document.body.append(host)
     root = createRoot(host)
     const store = { profile: { username: 'olena', handle: '@olena@example.org' } as MyProfile, save: vi.fn() } as MyProfileStore
-    act(() =>
-      root.render(
-        createElement(
-          MemoryRouter,
-          null,
-          createElement(MyProfileContext, { value: store }, createElement(NewConversationDialog, { open: true, onClose })),
+    show = (open) =>
+      act(() =>
+        root.render(
+          createElement(
+            MemoryRouter,
+            null,
+            createElement(MyProfileContext, { value: store }, createElement(NewConversationDialog, { open, onClose })),
+          ),
         ),
-      ),
-    )
+      )
+    show(true)
   })
 
   afterEach(() => {
@@ -57,6 +62,85 @@ describe('NewConversationDialog', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
       field.dispatchEvent(new Event('input', { bubbles: true }))
     })
+
+  describe('friends', () => {
+    /** Each path asked for, with the way to answer it. */
+    let asked: { path: string; answer: (body: unknown, status?: number) => Promise<void> }[]
+    const actor = (name: string) => ({ id: name, type: 'person', username: name, handle: `@${name}@example.org`, displayName: name, url: '', avatar: null })
+    const page = (...names: string[]) => ({ items: names.map((name) => ({ actor: actor(name), friendship: 'friends' })), nextCursor: null })
+    const offered = () => [...host.querySelectorAll('li b')].map((name) => name.textContent)
+    const pause = (ms = 300) => act(() => vi.advanceTimersByTimeAsync(ms))
+    /** The last thing asked for, its query in any order. */
+    const query = () => Object.fromEntries(new URL(asked.at(-1)!.path, 'http://x').searchParams)
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
+      asked = []
+      vi.mocked(fetch).mockImplementation(
+        (path) =>
+          new Promise((resolve) =>
+            asked.push({
+              path: String(path),
+              answer: (body, status = 200) => act(async () => resolve(new Response(JSON.stringify(body), { status }))),
+            }),
+          ),
+      )
+      show(false)
+      show(true)
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      clearSession()
+    })
+
+    it('are asked for once typing pauses, and stay until others are found', async () => {
+      await pause()
+      expect(asked).toHaveLength(1)
+      expect(asked[0].path).toContain('/friends?limit=8')
+      await asked[0].answer(page('taras', 'iryna'))
+      expect(offered()).toEqual(['taras', 'iryna'])
+
+      type('i')
+      await pause(200)
+      type('ir')
+      await pause(299)
+      expect(asked).toHaveLength(1)
+      await pause(1)
+      expect(asked).toHaveLength(2)
+      expect(query()).toEqual({ limit: '8', query: 'ir' })
+      expect(offered()).toEqual(['taras', 'iryna'])
+      type('iry')
+      await pause()
+      await asked[2].answer(page('iryna'))
+      await asked[1].answer(page('irena'))
+      expect(offered()).toEqual(['iryna'])
+    })
+
+    it('go when they can’t be read, and are read again when the dialog opens again', async () => {
+      await pause()
+      await asked[0].answer(page('taras'))
+      type('ta')
+      await pause()
+      await asked[1].answer({ statusCode: 500, errorCode: 'INTERNAL_SERVER_ERROR', message: 'x' }, 500)
+      expect(offered()).toEqual([])
+
+      show(false)
+      await pause()
+      show(true)
+      await pause()
+      expect(query()).toEqual({ limit: '8' })
+      await asked[2].answer(page('taras'))
+      expect(offered()).toEqual(['taras'])
+    })
+
+    it('aren’t searched for an address', async () => {
+      type('@taras@example.com')
+      await pause()
+      expect(asked).toHaveLength(1)
+      expect(query()).toEqual({ limit: '8' })
+    })
+  })
 
   it('closes on a tap beside it while nothing is typed', () => {
     tapBeside()
