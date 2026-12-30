@@ -284,6 +284,12 @@ const baseSchema = z.object({
       .optional(),
   ),
 
+  // The push relay, which passes pushes on to iPhones with the Pletyvo app:
+  // Apple takes them only from the app's publisher. The server posts them
+  // there, encrypted for the phone. Another one only for an app of one's
+  // own; https in production.
+  PUSH_RELAY_URL: unsetIfEmpty(origin.default('https://push.pletyvo.social')),
+
   // Development only: lets federation fetch from and deliver to private
   // addresses (localhost, 10.0.0.0/8, ...) and look people up over plain
   // http, so two local instances can federate. Never in production, where it
@@ -319,6 +325,16 @@ export const envSchema = baseSchema.superRefine((env, ctx) => {
       code: 'custom',
       path: ['FEDERATION_ALLOW_INSECURE'],
       message: 'must be false in production',
+    });
+  }
+  if (
+    env.NODE_ENV === 'production' &&
+    !env.PUSH_RELAY_URL.startsWith('https:')
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['PUSH_RELAY_URL'],
+      message: 'must use https in production',
     });
   }
   // Runs even when a field failed: INSTANCE_URL's own issue says it's invalid.

@@ -65,7 +65,7 @@ export interface MessagePushSource {
   request: boolean;
 }
 
-/** One notification for one browser, or one new message for one. */
+/** One notification for one device (a browser, or the phone app), or one new message for one. */
 export type PushJob =
   | { notificationId: string; subscriptionId: string }
   | {
@@ -79,7 +79,7 @@ export type PushJob =
  * What became of a queued push, which PushProcessor logs: sent; not needed
  * (its subscription or notification gone, or the notification read); dropped
  * with its subscription, for a sign-in that ended or an account disabled
- * (`ended`) or a browser that unsubscribed (`gone`); or refused by the push
+ * (`ended`) or a device that unsubscribed (`gone`); or refused by the push
  * service. One to try again later is thrown instead.
  */
 export type PushDelivery = 'sent' | 'unneeded' | 'ended' | 'gone' | 'refused';
@@ -101,9 +101,10 @@ const URGENT: ReadonlySet<NotificationType> = new Set(['friend_request']);
 class PushRetry extends Error {}
 
 /**
- * Browsers' Web Push subscriptions, one per sign-in, and sending them each
- * new notification and each new encrypted message through a queue in Redis:
- * the request that caused it never waits on a push service.
+ * Web Push subscriptions of browsers and of the phone app, one per sign-in,
+ * and sending them each new notification and each new encrypted message
+ * through a queue in Redis: the request that caused it never waits on a
+ * push service.
  */
 @Injectable()
 export class PushSubscriptionsService {
@@ -129,13 +130,13 @@ export class PushSubscriptionsService {
   ) {}
 
   /**
-   * This sign-in's browser takes push: replaces what the sign-in or the
-   * browser had subscribed before.
+   * This sign-in's browser or phone takes push: replaces what the sign-in
+   * or the device had subscribed before.
    */
   async subscribe(
     user: User,
     familyId: string | undefined,
-    input: PushSubscriptionInput,
+    input: Pick<PushSubscriptionInput, 'endpoint' | 'keys'>,
   ): Promise<void> {
     if (!this.webPush.enabled)
       throw new AppException(
@@ -210,7 +211,7 @@ export class PushSubscriptionsService {
     });
   }
 
-  /** The browser stops taking push (turned off here, or signing out). */
+  /** The device stops taking push (turned off here, or signing out). */
   async unsubscribe(user: User, endpoint: string): Promise<void> {
     const { affected } = await this.subscriptions.delete({
       userId: user.id,

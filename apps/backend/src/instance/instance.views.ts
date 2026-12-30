@@ -12,7 +12,14 @@ export const serverRulesViewSchema = z
   .meta({ id: 'ServerRules' });
 export type ServerRulesView = z.infer<typeof serverRulesViewSchema>;
 
-/** What the web app needs to know about the instance before anyone signs in. */
+/**
+ * How much of the API there is. The web app comes with its server, the
+ * phone app doesn't: by this it knows a server too old for it. Raise it by
+ * one with each change the phone app can't do without.
+ */
+export const API_LEVEL = 1;
+
+/** What the apps need to know about the instance before anyone signs in. */
 export const instanceSchema = z
   .object({
     name: z.string().describe('INSTANCE_NAME.'),
@@ -20,6 +27,11 @@ export const instanceSchema = z
       .string()
       .describe(
         'INSTANCE_DOMAIN: the part after the second `@` in handles (`@name@domain`).',
+      ),
+    apiLevel: z
+      .int()
+      .describe(
+        'How much of this API the server has: 1 now, more once an app needs a newer server. Servers from before the phone app leave it out.',
       ),
     registrationOpen: z
       .boolean()
@@ -51,7 +63,7 @@ export const instanceSchema = z
       })
       .nullable()
       .describe(
-        'Set when the server can push notifications to closed browsers; null when push is off.',
+        'Set when the server can push notifications to closed browsers and phones; null when push is off.',
       ),
     rules: rulesSchema,
   })

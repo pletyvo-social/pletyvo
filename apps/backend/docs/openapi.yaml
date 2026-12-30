@@ -51,7 +51,7 @@ paths:
   /api/v1/instance:
     get:
       summary: About this instance
-      description: "What the web app needs before anyone signs in: the name and domain, whether sign-up is open, the captcha that sign-up and sign-in need, if any, the largest video, the key for push notifications, and the rules of the server."
+      description: "What the web app and the phone app need before anyone signs in: the name and domain, how much of the API there is, whether sign-up is open, the captcha that sign-up and sign-in need, if any, the largest video, the key for push notifications, and the rules of the server."
       operationId: instanceGet
       tags:
         - Instance
@@ -2328,6 +2328,176 @@ paths:
                 $ref: "#/components/schemas/Error"
         "403":
           description: "- `ORIGIN_NOT_ALLOWED`: The request comes from another site."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/app/push-subscription:
+    post:
+      summary: Push notifications to this phone
+      description: "The phone's address at the push relay (an iPhone) or at Google (Android), made for the server's `push.publicKey` from `GET /instance`, and the keys only the phone can read a push with. One per sign-in: a new one replaces it, and it ends when the sign-in does. What is pushed is what a browser gets: who did what and where it leads, never what anyone wrote."
+      operationId: appPushSubscriptionsSubscribe
+      tags:
+        - AppPushSubscriptions
+      security:
+        - bearer: []
+      parameters:
+        - name: X-Pletyvo-App
+          in: header
+          description: The app's platform and version, such as `ios/1.0.0`.
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{43}$
+                  description: The refresh token the last answer gave.
+                endpoint:
+                  type: string
+                  maxLength: 2048
+                  format: uri
+                  description: The phone's address at the push relay or at Google.
+                keys:
+                  type: object
+                  properties:
+                    p256dh:
+                      type: string
+                      pattern: ^[A-Za-z0-9_-]{87}$
+                      description: The phone's public key.
+                    auth:
+                      type: string
+                      pattern: ^[A-Za-z0-9_-]{22}$
+                      description: The phone's authentication secret.
+                  required:
+                    - p256dh
+                    - auth
+                  additionalProperties: false
+              required:
+                - refreshToken
+                - endpoint
+                - keys
+              additionalProperties: false
+      responses:
+        "204":
+          description: Subscribed.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: |-
+            - `UNAUTHORIZED`: The access token is missing, expired or invalid.
+            - `SESSION_ENDED`: The refresh token isn't one of this user's, or its sign-in has ended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `APP_HEADER_REQUIRED`: The request has no `X-Pletyvo-App` header."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `PUSH_DISABLED`: Push is off on this server (no VAPID keys)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: "- `PUSH_ENDPOINT_UNSUPPORTED`: The endpoint isn't at a push service this server sends to, nor at its push relay (PUSH_RELAY_URL)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      summary: Stop pushing notifications to this phone
+      description: Unsubscribing an endpoint that is gone already changes nothing.
+      operationId: appPushSubscriptionsUnsubscribe
+      tags:
+        - AppPushSubscriptions
+      security:
+        - bearer: []
+      parameters:
+        - name: X-Pletyvo-App
+          in: header
+          description: The app's platform and version, such as `ios/1.0.0`.
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                endpoint:
+                  type: string
+                  maxLength: 2048
+                  format: uri
+                  description: The browser's address at its push service.
+              required:
+                - endpoint
+              additionalProperties: false
+      responses:
+        "204":
+          description: Unsubscribed.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `UNAUTHORIZED`: The access token is missing, expired or invalid."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `APP_HEADER_REQUIRED`: The request has no `X-Pletyvo-App` header."
           content:
             application/json:
               schema:
@@ -16440,6 +16610,9 @@ components:
         domain:
           type: string
           description: "INSTANCE_DOMAIN: the part after the second `@` in handles (`@name@domain`)."
+        apiLevel:
+          type: integer
+          description: "How much of this API the server has: 1 now, more once an app needs a newer server. Servers from before the phone app leave it out."
         registrationOpen:
           type: boolean
           description: Whether new accounts can sign up (ALLOW_NEW_USERS). When false, show that instead of the sign-up form.
@@ -16475,7 +16648,7 @@ components:
           description: The largest and the longest video a post takes.
         push:
           nullable: true
-          description: Set when the server can push notifications to closed browsers; null when push is off.
+          description: Set when the server can push notifications to closed browsers and phones; null when push is off.
           type: object
           properties:
             publicKey:
@@ -16492,6 +16665,7 @@ components:
       required:
         - name
         - domain
+        - apiLevel
         - registrationOpen
         - captcha
         - video

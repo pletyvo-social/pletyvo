@@ -1,8 +1,13 @@
+import type { ConfigService } from '@nestjs/config';
+import type { Env } from '../config/env.schema.js';
 import {
   isPushServiceEndpoint,
   pushOutcome,
   topicOf,
+  WebPushService,
 } from './web-push.service.js';
+
+const RELAY = 'https://push.pletyvo.social';
 
 describe('isPushServiceEndpoint', () => {
   it("takes the browsers' push services, over https", () => {
@@ -12,7 +17,7 @@ describe('isPushServiceEndpoint', () => {
       'https://web.push.apple.com/QGuQyavXut',
       'https://wns2-par02p.notify.windows.com/w/?token=AwYAAAB',
     ]) {
-      expect(isPushServiceEndpoint(endpoint), endpoint).toBe(true);
+      expect(isPushServiceEndpoint(endpoint, RELAY), endpoint).toBe(true);
     }
   });
 
@@ -26,8 +31,44 @@ describe('isPushServiceEndpoint', () => {
       'https://fcm.googleapis.com:8443/fcm/send/abc',
       'not a url',
     ]) {
-      expect(isPushServiceEndpoint(endpoint), endpoint).toBe(false);
+      expect(isPushServiceEndpoint(endpoint, RELAY), endpoint).toBe(false);
     }
+  });
+
+  it("takes the relay's address, and only that one", () => {
+    const address = `${RELAY}/p/abc`;
+    expect(isPushServiceEndpoint(address, RELAY)).toBe(true);
+    for (const endpoint of [
+      'https://push.pletyvo.social.example.org/p/abc',
+      'http://push.pletyvo.social/p/abc',
+      'https://a.push.pletyvo.social/p/abc',
+      'https://push.pletyvo.social:8443/p/abc',
+      'https://push.pletyvo.social@example.org/p/abc',
+    ]) {
+      expect(isPushServiceEndpoint(endpoint, RELAY), endpoint).toBe(false);
+    }
+
+    const own = 'https://push.example.org:8443';
+    expect(isPushServiceEndpoint(`${own}/p/abc`, own)).toBe(true);
+    expect(isPushServiceEndpoint('https://push.example.org/p/abc', own)).toBe(
+      false,
+    );
+    expect(isPushServiceEndpoint(address, own)).toBe(false);
+  });
+});
+
+describe('WebPushService', () => {
+  it('posts to the relay of PUSH_RELAY_URL', () => {
+    const settings: Partial<Env> = {
+      PUSH_RELAY_URL: 'https://push.example.org',
+    };
+    const webPush = new WebPushService(null, { anyEndpoint: false }, {
+      get: (key: keyof Env) => settings[key],
+    } as unknown as ConfigService<Env, true>);
+    const accepts = (endpoint: string) => webPush.acceptsEndpoint(endpoint);
+    expect(accepts('https://push.example.org/p/abc')).toBe(true);
+    expect(accepts(`${RELAY}/p/abc`)).toBe(false);
+    expect(accepts('https://web.push.apple.com/QGuQyavXut')).toBe(true);
   });
 });
 

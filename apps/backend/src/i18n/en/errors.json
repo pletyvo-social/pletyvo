@@ -82,8 +82,8 @@
   },
   "notifications": {
     "notFound": "This notification doesn't exist.",
-    "pushDisabled": "Notifications in the browser are off on this server.",
-    "pushEndpointUnsupported": "This browser's push service isn't supported."
+    "pushDisabled": "Push notifications are off on this server.",
+    "pushEndpointUnsupported": "The push service of this browser or app isn't supported."
   },
   "media": {
     "stickerSize": "Stickers must fit within 512 × 512 pixels and 512 KB.",

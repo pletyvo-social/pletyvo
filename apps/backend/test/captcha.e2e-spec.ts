@@ -52,6 +52,7 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
       expect(res.body).toEqual({
         name: expect.any(String),
         domain: t.app.get(ConfigService).get('INSTANCE_DOMAIN'),
+        apiLevel: 1,
         registrationOpen: true,
         captcha: { provider: 'hcaptcha', siteKey: SITE_KEY },
         push: null,
@@ -160,6 +161,7 @@ describe('hCaptcha on sign-up and sign-in (e2e)', () => {
       expect(res.body).toEqual({
         name: expect.any(String),
         domain: t.app.get(ConfigService).get('INSTANCE_DOMAIN'),
+        apiLevel: 1,
         registrationOpen: true,
         captcha: null,
         push: null,

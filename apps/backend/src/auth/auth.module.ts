@@ -79,6 +79,11 @@ import { SignupService } from './signup.service.js';
     SignupCodeProcessor,
     SignupService,
   ],
-  exports: [PostgresRefreshTokenStore, RefreshCookie, AllowedOriginGuard],
+  exports: [
+    PostgresRefreshTokenStore,
+    RefreshCookie,
+    AllowedOriginGuard,
+    AppRequestGuard,
+  ],
 })
 export class AuthModule {}

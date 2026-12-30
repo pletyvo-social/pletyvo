@@ -18,6 +18,7 @@ import { Post } from '../posts/post.entity.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { User } from '../users/user.entity.js';
 import { UsersModule } from '../users/users.module.js';
+import { AppPushSubscriptionsController } from './app-push-subscriptions.controller.js';
 import { MessageListeners } from './message.listeners.js';
 import { NotificationSettings } from './notification-settings.entity.js';
 import { Notification } from './notification.entity.js';
@@ -77,7 +78,11 @@ import { WebPushModule } from './web-push.module.js';
     ConversationsModule,
     UsersModule,
   ],
-  controllers: [NotificationsController, PushSubscriptionsController],
+  controllers: [
+    NotificationsController,
+    PushSubscriptionsController,
+    AppPushSubscriptionsController,
+  ],
   providers: [
     NotificationsService,
     NotificationListeners,

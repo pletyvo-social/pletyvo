@@ -22,7 +22,11 @@ import {
   type AppRefreshInput,
   appRefreshSchema,
 } from './app-auth.schemas.js';
-import { APP_HEADER, AppRequestGuard } from './app-request.guard.js';
+import {
+  APP_HEADER_ERROR,
+  APP_HEADER_PARAMETER,
+  AppRequestGuard,
+} from './app-request.guard.js';
 import { AppSignIns } from './app-sign-ins.js';
 import {
   type LoginInput,
@@ -46,10 +50,7 @@ import { signInErrors } from './sign-in.errors.js';
 import { SIGNUP_SETTINGS, type SignupSettings } from './signup-settings.js';
 import { SignupService } from './signup.service.js';
 
-const HEADER_CHECK = {
-  APP_HEADER_REQUIRED: `The request has no \`${APP_HEADER}\` header.`,
-};
-const ERRORS = signInErrors(HEADER_CHECK);
+const ERRORS = signInErrors(APP_HEADER_ERROR);
 
 /**
  * Signing in from the phone app. It has no cookies to rely on, so both
@@ -58,12 +59,7 @@ const ERRORS = signInErrors(HEADER_CHECK);
  * Everything else about a sign-in is as in `AuthController`, whose other
  * routes take the app's access token too.
  */
-@ApiHeader({
-  name: APP_HEADER,
-  required: true,
-  description: "The app's platform and version, such as `ios/1.0.0`.",
-  schema: { type: 'string', minLength: 1, maxLength: 64 },
-})
+@ApiHeader(APP_HEADER_PARAMETER)
 @UseGuards(AppRequestGuard)
 @Controller('auth/app')
 export class AppAuthController {
@@ -172,7 +168,7 @@ export class AppAuthController {
         SESSION_ENDED:
           'The sign-in has ended (signed out, unused for too long, or its token was reused), or no such token was given out.',
       },
-      [HttpStatus.FORBIDDEN]: HEADER_CHECK,
+      [HttpStatus.FORBIDDEN]: APP_HEADER_ERROR,
     },
   })
   @Throttle(REFRESH_THROTTLE)
@@ -189,7 +185,7 @@ export class AppAuthController {
       'Ends the sign-in of the refresh token, also of a spent one. Needs no access token, so it works after one expires.',
     access: 'public',
     response: { status: HttpStatus.NO_CONTENT, description: 'Signed out.' },
-    errors: { [HttpStatus.FORBIDDEN]: HEADER_CHECK },
+    errors: { [HttpStatus.FORBIDDEN]: APP_HEADER_ERROR },
   })
   @Post('logout')
   logout(

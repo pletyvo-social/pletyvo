@@ -396,4 +396,134 @@ describe('Web Push (e2e)', () => {
       })
       .expect(400);
   });
+
+  describe('to the phone app', () => {
+    const APP = { 'X-Pletyvo-App': 'ios/1.0.0' };
+    const registerPhone = async (app = t) => {
+      const account = newAccount();
+      const { body } = await app
+        .http()
+        .post('/api/v1/auth/app/register')
+        .set(APP)
+        .send({ ...account, locale: 'en' })
+        .expect(201);
+      return {
+        account,
+        access: body.accessToken as string,
+        refresh: body.refreshToken as string,
+        auth: { Authorization: `Bearer ${body.accessToken as string}` },
+      };
+    };
+    const subscribePhone = (person: Person, device: FakeBrowser, app = t) =>
+      app
+        .http()
+        .post('/api/v1/auth/app/push-subscription')
+        .set(person.auth)
+        .set(APP)
+        .send({ refreshToken: person.refresh, ...device.subscription() });
+
+    it('sends notifications to the app, until its sign-in ends', async () => {
+      const ivan = await registerPhone();
+      const device = browser();
+      await subscribePhone(ivan, device).expect(204);
+      const olena = await register();
+      await askFriend(olena, ivan);
+      const pushed = (times: number) =>
+        eventually(() => {
+          const got = service.to(pathOf(device));
+          expect(got).toHaveLength(times);
+          return got[times - 1];
+        });
+      expect(device.decrypt((await pushed(1)).body)).toMatchObject({
+        type: 'friend_request',
+        title: name(olena),
+        body: 'wants to be friends',
+      });
+
+      // The next token is of the same sign-in.
+      const { body: next } = await http()
+        .post('/api/v1/auth/app/refresh')
+        .set(APP)
+        .send({ refreshToken: ivan.refresh, attempt: 'a'.repeat(22) })
+        .expect(200);
+      await askFriend(await register(), ivan);
+      await pushed(2);
+
+      await http()
+        .post('/api/v1/auth/app/logout')
+        .set(APP)
+        .send({ refreshToken: next.refreshToken })
+        .expect(204);
+      await askFriend(await register(), ivan);
+      await eventually(async () =>
+        expect(
+          await subscriptions().countBy({ endpoint: device.endpoint }),
+        ).toBe(0),
+      );
+      expect(service.to(pathOf(device))).toHaveLength(2);
+    });
+
+    it('sends nothing after the app unsubscribes', async () => {
+      const ivan = await registerPhone();
+      const device = browser();
+      await subscribePhone(ivan, device).expect(204);
+      const unsubscribe = () =>
+        http()
+          .delete('/api/v1/auth/app/push-subscription')
+          .set(ivan.auth)
+          .send({ endpoint: device.endpoint });
+      const refused = await unsubscribe().expect(403);
+      expect(refused.body.errorCode).toBe('APP_HEADER_REQUIRED');
+      expect(await subscriptions().countBy({ endpoint: device.endpoint })).toBe(
+        1,
+      );
+      await unsubscribe().set(APP).expect(204);
+      expect(await subscriptions().countBy({ endpoint: device.endpoint })).toBe(
+        0,
+      );
+    });
+
+    it('takes a subscription only from the app, with its own sign-in and push on', async () => {
+      const ivan = await registerPhone();
+      const olena = await registerPhone();
+      const device = browser();
+      const path = '/api/v1/auth/app/push-subscription';
+      const body = { refreshToken: ivan.refresh, ...device.subscription() };
+      const noHeader = await http().post(path).set(ivan.auth).send(body);
+      expect(noHeader.status).toBe(403);
+      expect(noHeader.body.errorCode).toBe('APP_HEADER_REQUIRED');
+      await http().post(path).set(APP).send(body).expect(401);
+
+      for (const refresh of [olena.refresh, 'a'.repeat(43)]) {
+        const res = await subscribePhone({ ...ivan, refresh }, device);
+        expect(res.status).toBe(401);
+        expect(res.body.errorCode).toBe('SESSION_ENDED');
+      }
+      // The web's cookie names no sign-in here.
+      const web = await register();
+      const cookieOnly = await http()
+        .post(path)
+        .set(web.auth)
+        .set(APP)
+        .set('Cookie', cookie(t, web))
+        .send(device.subscription())
+        .expect(400);
+      expect(cookieOnly.body.issues).toMatchObject([{ path: 'refreshToken' }]);
+
+      const bad = await subscribePhone(
+        ivan,
+        new FakeBrowser('ftp://push.example.org/1'),
+      ).expect(422);
+      expect(bad.body.errorCode).toBe('PUSH_ENDPOINT_UNSUPPORTED');
+      const disabled = await subscribePhone(
+        await registerPhone(off),
+        device,
+        off,
+      ).expect(404);
+      expect(disabled.body.errorCode).toBe('PUSH_DISABLED');
+      expect(await subscriptions().countBy({ endpoint: device.endpoint })).toBe(
+        0,
+      );
+    });
+  });
 });

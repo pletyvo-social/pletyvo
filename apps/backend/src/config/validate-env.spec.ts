@@ -61,6 +61,7 @@ describe('validateEnv', () => {
       REFRESH_TOKEN_TTL: '7d',
       REFRESH_FAMILY_TTL: '30d',
       APP_SIGN_IN_TTL: '90d',
+      PUSH_RELAY_URL: 'https://push.pletyvo.social',
       DEFAULT_MESSAGE_RETENTION: 129_600,
       MEDIA_STORAGE: 'local',
       MEDIA_DIR: './var/media',
@@ -366,6 +367,29 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...valid, ...vapid })).toThrow(
       /VAPID_SUBJECT: is required with the VAPID keys while INSTANCE_URL is not https/,
     );
+  });
+
+  it('takes another push relay, https in production', () => {
+    const relay = 'https://push.example.org:8443';
+    expect(validateEnv({ ...valid, PUSH_RELAY_URL: relay })).toMatchObject({
+      PUSH_RELAY_URL: relay,
+    });
+    for (const malformed of [`${relay}/`, `${relay}/p`, 'push.example.org'])
+      expect(() =>
+        validateEnv({ ...valid, PUSH_RELAY_URL: malformed }),
+      ).toThrow(/PUSH_RELAY_URL/);
+
+    const local = { PUSH_RELAY_URL: 'http://localhost:8080' };
+    expect(validateEnv({ ...valid, ...local })).toMatchObject(local);
+    expect(() =>
+      validateEnv({
+        ...valid,
+        ...local,
+        NODE_ENV: 'production',
+        INSTANCE_URL: 'https://example.org',
+        INSTANCE_DOMAIN: 'example.org',
+      }),
+    ).toThrow(/PUSH_RELAY_URL: must use https in production/);
   });
 
   it('refuses one hCaptcha key without the other, or a malformed site key', () => {

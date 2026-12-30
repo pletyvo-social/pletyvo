@@ -21,7 +21,7 @@ const LINES: Record<PushDelivery, (job: string) => string> = {
   ended: (job) =>
     `Dropped ${job} and its subscription: the sign-in ended or the account is disabled`,
   gone: (job) =>
-    `Dropped ${job} and its subscription: the browser unsubscribed`,
+    `Dropped ${job} and its subscription: the browser or the app unsubscribed`,
   refused: (job) => `The push service refused ${job}`,
 };
 

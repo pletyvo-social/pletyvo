@@ -12,9 +12,9 @@ import {
 import { User } from '../users/user.entity.js';
 
 /**
- * A browser's Web Push subscription, one per sign-in: it goes when that
- * sign-in ends (signed out, ended elsewhere, expired), so a device someone
- * signed out of shows none of their notifications.
+ * A browser's or the phone app's Web Push subscription, one per sign-in: it
+ * goes when that sign-in ends (signed out, ended elsewhere, expired), so a
+ * device someone signed out of shows none of their notifications.
  */
 @Entity('push_subscriptions')
 @Unique('push_subscriptions_endpoint_key', ['endpoint'])
@@ -42,11 +42,11 @@ export class PushSubscription {
   @Column('text', { name: 'session_family_id' })
   sessionFamilyId: string;
 
-  /** The browser's address at its push service. */
+  /** The browser's address at its push service; an iPhone's at the push relay. */
   @Column('text')
   endpoint: string;
 
-  /** The browser's keys for encrypting what's sent (base64url). */
+  /** The device's keys for encrypting what's sent (base64url). */
   @Column('text')
   p256dh: string;
 

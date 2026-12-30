@@ -49,6 +49,13 @@ describe('HTTP basics (e2e)', () => {
     query.mockRestore();
   });
 
+  it('tells its API level, by which the phone app knows a server too old for it', async () => {
+    const { body } = await request(app.getHttpServer())
+      .get('/api/v1/instance')
+      .expect(200);
+    expect(body.apiLevel).toBe(1);
+  });
+
   it('serves the API only under /api/v1', async () => {
     await request(app.getHttpServer()).get('/health').expect(404);
   });

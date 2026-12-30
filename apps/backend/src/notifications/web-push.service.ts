@@ -49,10 +49,18 @@ const PUSH_SERVICES = [
   'notify.windows.com',
 ];
 
-/** Whether `endpoint` is an https address of a browser's push service, on the standard port. */
-export function isPushServiceEndpoint(endpoint: string): boolean {
+/**
+ * Whether `endpoint` is an https address of a browser's push service, on
+ * the standard port, or one of `relay` (PUSH_RELAY_URL), which passes
+ * pushes on to iPhones with the app.
+ */
+export function isPushServiceEndpoint(
+  endpoint: string,
+  relay: string,
+): boolean {
   if (!URL.canParse(endpoint)) return false;
   const url = new URL(endpoint);
+  if (url.origin === relay) return true;
   if (url.protocol !== 'https:' || url.port !== '') return false;
   return PUSH_SERVICES.some(
     (host) => url.hostname === host || url.hostname.endsWith(`.${host}`),
@@ -94,15 +102,17 @@ const TIMEOUT_MS = 10_000;
 const TTL_SECONDS = 24 * 60 * 60;
 
 /**
- * Web Push (RFC 8030): encrypts a message for one browser (RFC 8291), signs
- * it with the server's VAPID keys (RFC 8292), and posts it to the
- * browser's push service. Off without VAPID keys.
+ * Web Push (RFC 8030): encrypts a message for one device (RFC 8291), signs
+ * it with the server's VAPID keys (RFC 8292), and posts it to the device's
+ * push service: a browser's, or the push relay for an iPhone with the app.
+ * Off without VAPID keys.
  */
 @Injectable()
 export class WebPushService {
   constructor(
     @Inject(VAPID_KEYS) private readonly keys: VapidKeys | null,
     @Inject(PUSH_SETTINGS) private readonly settings: PushSettings,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   get enabled(): boolean {
@@ -120,7 +130,10 @@ export class WebPushService {
         URL.canParse(endpoint) && /^https?:$/.test(new URL(endpoint).protocol)
       );
     }
-    return isPushServiceEndpoint(endpoint);
+    return isPushServiceEndpoint(
+      endpoint,
+      this.config.get('PUSH_RELAY_URL', { infer: true }),
+    );
   }
 
   async send(
