@@ -4,6 +4,7 @@
  * the simulator or emulator that is running:
  *
  *   node scripts/device-tests.mjs ios|android
+ *   node scripts/device-tests.mjs ios|android parts    # no tests: a page with every basic part, to look at
  *
  * What they check depends on the phone's own JavaScript engine, crypto and
  * storage, which Jest on a computer doesn't have. The app is a release
@@ -25,13 +26,14 @@ const SILENCE_MS = 60_000
 const HINT = 'If it never said anything, delete ios/ or android/: made without PLETYVO_PLAIN_HTTP=1, it may not talk to this computer.'
 
 const root = path.resolve(import.meta.dirname, '..')
+const parts = process.argv[3] === 'parts'
 const environment = {
   ...process.env,
   CI: '1',
   EXPO_NO_TELEMETRY: '1',
   // The app reports to this computer.
   PLETYVO_PLAIN_HTTP: '1',
-  ENTRY_FILE: 'device-tests/index.js',
+  ENTRY_FILE: parts ? 'device-tests/parts.js' : 'device-tests/index.js',
 }
 
 function run(command, args, folder = '.', output = 'inherit') {
@@ -119,11 +121,16 @@ function results(start) {
 
 const phone = phones[process.argv[2]]
 if (!phone) {
-  console.error('Usage: node scripts/device-tests.mjs ios|android')
+  console.error('Usage: node scripts/device-tests.mjs ios|android [parts]')
   process.exit(2)
 }
+const start = phone()
+if (parts) {
+  start()
+  process.exit()
+}
 
-const { failed, tests, speed } = await results(phone())
+const { failed, tests, speed } = await results(start)
 const wrong = [
   ...[...failed].filter(([name]) => !known.includes(name)).map(([name, error]) => `Failed: ${name}\n  ${error}`),
   ...known.filter((name) => !failed.has(name)).map((name) => `Passes now, so take it out of known.ts: ${name}`),

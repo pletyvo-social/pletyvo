@@ -27,6 +27,8 @@ These builds may talk to a server on this computer over `http`, because the scri
 
 - `src/app/`: the routes of Expo Router and nothing else. Each file shows one screen, under the web app's path.
 - `src/device/`: what the phone does for the shared packages: storage, secrets, files, encryption. What is kept where, and what never is: [record 5](../../docs/adr/0005-what-the-phone-keeps.md).
+- `src/theme/`: the colour scheme on the screen (the schemes are in `packages/core`), and the sizes.
+- `src/ui/`: the parts that screens are made of: buttons, fields, rows, sheets, questions.
 - `src/test/`: a phone in memory, for the tests that run on a computer.
 - `device-tests/`: tests that run inside the app on a phone.
 - `assets/`: icons. The PNGs are made from the SVGs beside them: `rsvg-convert -w 1024 -h 1024 icon.svg -o icon.png`.
@@ -44,8 +46,16 @@ pnpm --filter mobile test:device ios    # or android: on the simulator or emulat
 
 The last one builds the app with tests in place of its screens and prints their results. They are those of `packages/e2ee`, and `device-tests/device.test.ts`, which tries the phone's storage, files, uploads and live stream against a small server on this computer. Hermes, the JavaScript engine on phones, isn't the one that Node and browsers have, and Jest only plays a phone, so passing on a computer says little about a real one. Run it after a change in `packages/e2ee`, in `src/device/`, or to a new version of Expo.
 
+To look at every part of `src/ui` at once, in each colour scheme and at any text size, put them on the phone in place of the app:
+
+```sh
+pnpm --filter mobile test:device ios parts    # or android
+```
+
 ## Rules
 
+- Colours come from the scheme (`themed`), sizes from `src/theme/sizes.ts`. Everything has to hold at the largest text size of the phone, and everything one can press needs a name for a screen reader.
+- Where a system has its own way, use it: its sheets, questions, switches, calendar and keyboard. A file for one system is named `*.android.tsx` or `*.ios.tsx`, with a file for the other beside it.
 - Nothing in the app reports to anyone. `parts.test.ts` fails when a library for statistics, crash reports or updates over the air gets in, also as a part of another.
 - New libraries come with `pnpm exec expo install <name>`, which picks the version that fits this Expo.
 - What the system asks the person ("Pletyvo would like to use the camera") is in `locales/`, in both languages.

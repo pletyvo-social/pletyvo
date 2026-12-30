@@ -1,0 +1,81 @@
+import type { ThemeToken } from '@pletyvo/core/themes'
+import type { ReactNode } from 'react'
+import { Pressable, View } from 'react-native'
+import { useStacked } from '../theme/growth'
+import { radius, space, TOUCH } from '../theme/sizes'
+import { themed } from '../theme/themed'
+import { pressedStyle } from './Button'
+import { Icon, type IconName } from './Icon'
+import { type Role, spoken } from './spoken'
+import { Text } from './Text'
+
+type LineProps = {
+  label: string
+  /** Under the label. */
+  hint?: string
+  icon?: IconName
+  color?: ThemeToken
+  /** After the words, or below them when the text is very large: a box, a switch, a value. */
+  mark?: ReactNode
+  /** Always at the end: an arrow. */
+  end?: ReactNode
+}
+
+/** The look of a line in a list. A screen reader gets its words from what the line is part of. */
+export function Line({ label, hint, icon, color = 'text', mark, end }: LineProps) {
+  const styles = useStyles()
+  const stacked = useStacked()
+  return (
+    <View style={styles.line}>
+      {icon && <Icon name={icon} size={20} color={color} />}
+      <View testID="words" style={styles.words}>
+        <Text style={color === 'like' ? styles.danger : undefined} accessibilityElementsHidden importantForAccessibility="no">
+          {label}
+        </Text>
+        {hint && (
+          <Text size="small" tone="muted" accessibilityElementsHidden importantForAccessibility="no">
+            {hint}
+          </Text>
+        )}
+        {stacked && mark && <View style={styles.below}>{mark}</View>}
+      </View>
+      {!stacked && mark}
+      {end}
+    </View>
+  )
+}
+
+type Props = LineProps & {
+  /** What a screen reader says, where the label alone says too little. */
+  name?: string
+  onPress: () => void
+  disabled?: boolean
+  role?: Role
+  /** For a radio, a box or a switch. */
+  checked?: boolean
+}
+
+/** One line of a list that does something: of a menu, a choice, the settings. */
+export function Row({ name, onPress, disabled = false, role = 'button', checked, ...line }: Props) {
+  const styles = useStyles()
+  return (
+    <Pressable
+      {...spoken(role, { disabled, checked })}
+      accessibilityLabel={name ?? [line.label, line.hint].filter(Boolean).join('. ')}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed && pressedStyle, disabled && styles.off]}
+    >
+      <Line {...line} />
+    </Pressable>
+  )
+}
+
+const useStyles = themed((color) => ({
+  row: { borderRadius: radius.sm },
+  line: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: TOUCH, paddingVertical: space[2] },
+  words: { flex: 1, gap: 2 },
+  below: { alignItems: 'flex-start', marginTop: space[1] },
+  danger: { color: color.like },
+  off: { opacity: 0.5 },
+}))
