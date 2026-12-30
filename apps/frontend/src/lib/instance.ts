@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { api } from './api'
+import { publicClient, scoped } from './query/client'
 
 /** `GET /api/v1/instance`, as the backend serves it. */
 type InstanceResponse = {
@@ -42,34 +43,26 @@ export type InstanceInfo = {
   userCount?: number
 }
 
-let request: Promise<InstanceInfo> | null = null
+/** Rules saved here since the info was last asked for: that answer may be older. */
+let saved: string[] | null = null
+
+const key = () => scoped(['instance'])
+
+async function readInstance(): Promise<InstanceInfo> {
+  saved = null
+  const { name, domain, registrationOpen, captcha, push, video, rules } = await api<InstanceResponse>('/instance', { auth: false })
+  return { name, host: domain, registrationOpen, captcha, pushKey: push?.publicKey ?? null, video, rules: saved ?? rules }
+}
 
 /** Fetched once per page load; a failure is forgotten, so a retry fetches again. */
 export function loadInstance(): Promise<InstanceInfo> {
-  request ??= api<InstanceResponse>('/instance', { auth: false }).then(
-    ({ name, domain, registrationOpen, captcha, push, video, rules }) => ({
-      name,
-      host: domain,
-      registrationOpen,
-      captcha,
-      pushKey: push?.publicKey ?? null,
-      video,
-      rules,
-    }),
-    (error: unknown) => {
-      request = null
-      throw error
-    },
-  )
-  return request
+  return publicClient().fetchQuery({ queryKey: key(), queryFn: readInstance, gcTime: Infinity })
 }
 
 /** An administrator saved new rules here: pages opened later in this visit show them. */
 export function rulesChanged(rules: string[]) {
-  if (!request) return
-  request = request.then((info) => ({ ...info, rules }))
-  // If the load fails, those who asked for it hear so; nobody may have asked for this one.
-  request.catch(() => undefined)
+  saved = rules
+  publicClient().setQueryData<InstanceInfo>(key(), (info) => info && { ...info, rules })
 }
 
 export const InstanceContext = createContext<InstanceInfo | null>(null)
