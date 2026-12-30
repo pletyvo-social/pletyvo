@@ -153,6 +153,17 @@ describe('NotificationsPage', () => {
     expect(shown()).toEqual(['60'])
   })
 
+  it('reads them again at once for a change that came while that read failed', async () => {
+    open()
+    await server.answer(ALL, page(lines(60, 59)))
+    await changed()
+    await changed()
+    await server.fail('/notifications?limit=12', new Error('offline'))
+    expect(server.asked).toHaveLength(3)
+    await server.answer('/notifications?limit=12', page([line('60')]))
+    expect(shown()).toEqual(['60'])
+  })
+
   it('reads again at once when something changed while the first page was on its way', async () => {
     open()
     await changed()
