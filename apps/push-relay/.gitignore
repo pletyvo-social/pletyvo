@@ -1,0 +1,6 @@
+/node_modules
+
+# Settings with keys in them
+.env
+.env.*
+!.env.example

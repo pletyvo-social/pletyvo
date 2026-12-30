@@ -1,0 +1,28 @@
+{
+  "name": "push-relay",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Passes the pushes of Pletyvo servers on to iPhones with the app, without being able to read them",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "start:dev": "node --env-file-if-exists=.env --watch src/main.ts",
+    "format": "prettier --write src",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "oxlint --type-aware src"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "oxlint": "^1.98.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "prettier": "^3.10.3",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2",
+    "web-push": "^4.0.0"
+  }
+}
