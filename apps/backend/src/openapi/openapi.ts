@@ -54,9 +54,10 @@ function operationId(controllerKey: string, methodKey: string): string {
   );
 }
 
-const DESCRIPTION = `The API of a Pletyvo instance, used by its web app.
+const DESCRIPTION = `The API of a Pletyvo instance, used by its web app and the phone app.
 
 - **Signing in.** \`POST /api/v1/auth/login\` (or \`register\`) answers with an access token for \`Authorization: Bearer\` and sets the refresh token as an HttpOnly cookie. When the access token expires, \`POST /api/v1/auth/refresh\` gives a new one. Those cookie routes accept the instance's own web app as the only Origin.
+- **Signing in from the phone app.** The same routes under \`/api/v1/auth/app/\` give and take both tokens in the body, without cookies, and need the header \`X-Pletyvo-App\`.
 - **Errors** are \`{ statusCode, errorCode, message }\`: \`errorCode\` is stable for programs; \`message\` is for people, in the language of \`Accept-Language\` (en, uk). Invalid input is 400 \`VALIDATION_FAILED\` with one \`issues\` entry per field.
 - **Not found and not allowed to see** look the same (404), so the API doesn't tell whether a hidden profile or post exists.
 - **Times** are ISO 8601 in UTC; **ids** are UUIDv7.`;

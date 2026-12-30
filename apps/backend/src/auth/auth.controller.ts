@@ -15,7 +15,7 @@ import { CurrentUser, type TokenPair } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
-import { CAPTCHA_ERRORS, CaptchaGuard } from '../captcha/captcha.guard.js';
+import { CaptchaGuard } from '../captcha/captcha.guard.js';
 import { AppException } from '../common/app.exception.js';
 import {
   AUTH_THROTTLE,
@@ -48,6 +48,7 @@ import {
 } from './auth.views.js';
 import { ApiRoute } from '../openapi/api-route.js';
 import { RefreshCookie } from './refresh-cookie.js';
+import { signInErrors } from './sign-in.errors.js';
 import { SIGNUP_SETTINGS, type SignupSettings } from './signup-settings.js';
 import { SignupService } from './signup.service.js';
 
@@ -64,17 +65,7 @@ const REFRESH_COOKIE = {
 const ORIGIN_CHECK = {
   ORIGIN_NOT_ALLOWED: "The request's Origin isn't the instance's web app.",
 };
-const REGISTRATION_CLOSED = {
-  REGISTRATION_CLOSED:
-    'The instance takes no new accounts (ALLOW_NEW_USERS=false).',
-};
-const SIGNUP_NOT_FOUND = {
-  SIGNUP_NOT_FOUND:
-    'No such sign-up: it expired (an hour after it began), was finished, or never existed.',
-};
-const EMAIL_LIMIT = {
-  EMAIL_LIMIT: 'The address got 10 codes in the last day; try again later.',
-};
+const ERRORS = signInErrors(ORIGIN_CHECK);
 
 @Controller('auth')
 export class AuthController {
@@ -102,16 +93,7 @@ export class AuthController {
         schema: pendingSignupSchema,
       },
     },
-    errors: {
-      ...CAPTCHA_ERRORS,
-      [HttpStatus.CONFLICT]: {
-        EMAIL_TAKEN:
-          'An account already uses this email (only without REQUIRE_EMAIL_CONFIRMATION).',
-        NAME_TAKEN: 'The username is taken (or reserved).',
-      },
-      [HttpStatus.FORBIDDEN]: { ...REGISTRATION_CLOSED, ...ORIGIN_CHECK },
-      [HttpStatus.TOO_MANY_REQUESTS]: EMAIL_LIMIT,
-    },
+    errors: ERRORS.register,
   })
   @Throttle(AUTH_THROTTLE)
   @UseGuards(AllowedOriginGuard, RegistrationOpenGuard, CaptchaGuard)
@@ -139,19 +121,7 @@ export class AuthController {
       schema: accessTokenSchema,
       headers: REFRESH_COOKIE,
     },
-    errors: {
-      [HttpStatus.NOT_FOUND]: SIGNUP_NOT_FOUND,
-      [HttpStatus.BAD_REQUEST]: {
-        CODE_INVALID: 'Not the code that was sent. The code still works.',
-        CODE_EXPIRED:
-          'The code is older than 10 minutes or took 5 wrong tries: `register/resend` sends a new one.',
-      },
-      [HttpStatus.CONFLICT]: {
-        EMAIL_TAKEN: 'Someone else confirmed this email first.',
-        NAME_TAKEN: 'Someone else took this username first.',
-      },
-      [HttpStatus.FORBIDDEN]: { ...REGISTRATION_CLOSED, ...ORIGIN_CHECK },
-    },
+    errors: ERRORS.verify,
   })
   @Throttle(AUTH_THROTTLE)
   @UseGuards(AllowedOriginGuard, RegistrationOpenGuard)
@@ -172,16 +142,7 @@ export class AuthController {
       description: 'A new code is on its way.',
       schema: pendingSignupSchema,
     },
-    errors: {
-      ...CAPTCHA_ERRORS,
-      [HttpStatus.NOT_FOUND]: SIGNUP_NOT_FOUND,
-      [HttpStatus.TOO_MANY_REQUESTS]: {
-        RESEND_TOO_SOON: 'Less than a minute since the last code.',
-        RESEND_LIMIT: 'The sign-up sent its 5 codes: start again.',
-        ...EMAIL_LIMIT,
-      },
-      [HttpStatus.FORBIDDEN]: { ...REGISTRATION_CLOSED, ...ORIGIN_CHECK },
-    },
+    errors: ERRORS.resend,
   })
   @Throttle(AUTH_THROTTLE)
   @UseGuards(AllowedOriginGuard, RegistrationOpenGuard, CaptchaGuard)
@@ -200,18 +161,7 @@ export class AuthController {
       schema: accessTokenSchema,
       headers: REFRESH_COOKIE,
     },
-    errors: {
-      ...CAPTCHA_ERRORS,
-      [HttpStatus.UNAUTHORIZED]: {
-        INVALID_CREDENTIALS: 'No account has this email and password.',
-      },
-      [HttpStatus.FORBIDDEN]: {
-        ACCOUNT_DISABLED: 'The account is banned on this server.',
-        ACCOUNT_BLOCKED:
-          'An administrator blocked the account for a while: `block` says until when, and why. Told only for the right password.',
-        ...ORIGIN_CHECK,
-      },
-    },
+    errors: ERRORS.login,
   })
   @Throttle(AUTH_THROTTLE)
   @UseGuards(AllowedOriginGuard, CaptchaGuard)

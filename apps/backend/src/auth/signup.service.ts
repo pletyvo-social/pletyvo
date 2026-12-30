@@ -14,6 +14,7 @@ import { AuthService } from './auth.service.js';
 import type { PendingSignupView } from './auth.views.js';
 import { EmailSendLimit } from './email-send-limit.js';
 import { type PendingSignup, PendingSignups } from './pending-signups.js';
+import type { RefreshToken } from './refresh-token.entity.js';
 import { SignupCodeJobs } from './signup-code.jobs.js';
 import {
   MAX_SENDS,
@@ -99,7 +100,10 @@ export class SignupService {
     return view(signup, this.clock.now());
   }
 
-  async verify({ signupId, code }: VerifySignupInput): Promise<TokenPair> {
+  async verify(
+    { signupId, code }: VerifySignupInput,
+    client: RefreshToken['client'] = 'web',
+  ): Promise<TokenPair> {
     // One atomic step: guesses sent at once count against one limit.
     const check = await this.signups.checkCode(signupId, code);
     if (check.result === 'gone') throw notFound();
@@ -116,13 +120,17 @@ export class SignupService {
     // Only this caller has it now: a second right code at once finds it gone.
     const { signup } = check;
     try {
-      return await this.auth.createAccount({
-        email: signup.email,
-        username: signup.username,
-        passwordHash: signup.passwordHash,
-        locale: signup.locale,
-        emailVerifiedAt: new Date(this.clock.now()),
-      });
+      return await this.auth.createAccount(
+        {
+          email: signup.email,
+          username: signup.username,
+          passwordHash: signup.passwordHash,
+          locale: signup.locale,
+          emailVerifiedAt: new Date(this.clock.now()),
+        },
+        undefined,
+        client,
+      );
     } catch (error) {
       // Taken meanwhile (someone confirmed first): this sign-up can't
       // finish. Anything else may pass: it can be tried again.

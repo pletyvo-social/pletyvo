@@ -16,6 +16,18 @@ export const accessTokenSchema = z
   .meta({ id: 'AccessToken' });
 export type AccessToken = z.infer<typeof accessTokenSchema>;
 
+/** The phone app's tokens: it has no cookie for the refresh token. */
+export const appTokensSchema = accessTokenSchema
+  .extend({
+    refreshToken: z
+      .string()
+      .describe(
+        "Works once: `POST /api/v1/auth/app/refresh` trades it for the next one. Keep it in the system's secure storage.",
+      ),
+  })
+  .meta({ id: 'AppTokens' });
+export type AppTokens = z.infer<typeof appTokensSchema>;
+
 /** A sign-up waiting for the code emailed to its address. */
 export const pendingSignupSchema = z
   .object({
@@ -60,10 +72,16 @@ export const sessionSchema = z
     id: z.string(),
     createdAt: z.date(),
     lastUsedAt: z.date().describe('When its refresh token last rotated.'),
-    expiresAt: z.date().describe('When it ends however often it refreshes.'),
+    expiresAt: z
+      .date()
+      .describe(
+        'When it ends: in the web app, however often it refreshes; in the phone app, unless it refreshes before.',
+      ),
     current: z
       .boolean()
-      .describe("Whether it's the sign-in of this request's refresh cookie."),
+      .describe(
+        "Whether it's the sign-in of this request's refresh cookie. Never true for the phone app, which sends none.",
+      ),
   })
   .meta({ id: 'Session' });
 export type Session = z.infer<typeof sessionSchema>;

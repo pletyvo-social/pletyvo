@@ -16,9 +16,12 @@ import { Clock } from '../common/clock.js';
 import type { Locale } from '../i18n/locales.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
 import { isBlocked } from '../users/account-state.js';
+import type { User } from '../users/user.entity.js';
 import { UsersService } from '../users/users.service.js';
+import { AppSignIns } from './app-sign-ins.js';
 import type { LoginInput, RegisterInput } from './auth.schemas.js';
 import type { Session } from './auth.views.js';
+import type { RefreshToken } from './refresh-token.entity.js';
 import {
   hashRefreshToken,
   PostgresRefreshTokenStore,
@@ -43,6 +46,7 @@ export class AuthService {
     private readonly users: UsersService,
     private readonly hasher: PasswordHasher,
     private readonly tokens: TokenService,
+    private readonly appSignIns: AppSignIns,
     private readonly store: PostgresRefreshTokenStore,
     private readonly clock: Clock,
     private readonly activity: ActivityLog,
@@ -51,7 +55,10 @@ export class AuthService {
   ) {}
 
   /** Creates the person, its keys and the account in one transaction, and signs in. */
-  async register(input: RegisterInput): Promise<TokenPair> {
+  async register(
+    input: RegisterInput,
+    client: RefreshToken['client'] = 'web',
+  ): Promise<TokenPair> {
     // Both CPU-heavy: side by side, before the transaction.
     const [passwordHash, keys] = await Promise.all([
       this.hasher.hash(input.password),
@@ -67,6 +74,7 @@ export class AuthService {
         emailVerifiedAt: null,
       },
       keys,
+      client,
     );
   }
 
@@ -82,6 +90,7 @@ export class AuthService {
   async createAccount(
     input: NewAccount,
     given?: Awaited<ReturnType<typeof generateActorKeys>>,
+    client: RefreshToken['client'] = 'web',
   ): Promise<TokenPair> {
     // CPU-heavy: done before the transaction, so it doesn't hold a connection.
     const keys = given ?? (await generateActorKeys());
@@ -107,14 +116,17 @@ export class AuthService {
       userId: user.id,
       actorId: actor.id,
     });
-    return this.tokens.issue(user.id, { method: 'pwd' });
+    return this.signIn(user, client);
   }
 
   /**
    * An unknown email and a wrong password get the same answer, in the same
    * time: the hash is checked (against a dummy) before anything is decided.
    */
-  async login({ email, password }: LoginInput): Promise<TokenPair> {
+  async login(
+    { email, password }: LoginInput,
+    client: RefreshToken['client'] = 'web',
+  ): Promise<TokenPair> {
     const found = await this.users.findCredentials(email);
     const valid = await this.hasher.verify(password, found?.passwordHash);
     if (!found || !valid) {
@@ -163,6 +175,15 @@ export class AuthService {
         await this.hasher.hash(password),
       );
     }
+    return this.signIn(user, client);
+  }
+
+  /** A new sign-in: the web app's and the phone app's go by different rules. */
+  private signIn(
+    user: User,
+    client: RefreshToken['client'],
+  ): Promise<TokenPair> {
+    if (client === 'app') return this.appSignIns.issue(user);
     return this.tokens.issue(user.id, {
       method: 'pwd',
       claims: generationClaims(user),
@@ -170,9 +191,9 @@ export class AuthService {
   }
 
   /**
-   * Spends the refresh token for a new pair. A reused token revokes its
-   * family; a token of a disabled or deleted account, or of a sign-in a
-   * block or ban ended (an older `gen`), is refused unspent.
+   * Spends the web app's refresh token for a new pair. A reused token
+   * revokes its family; a token of a disabled or deleted account, or of a
+   * sign-in a block or ban ended (an older `gen`), is refused unspent.
    */
   async refresh(token: string | undefined): Promise<TokenPair> {
     if (!token) throw sessionEnded();

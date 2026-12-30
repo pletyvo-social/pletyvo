@@ -2,9 +2,10 @@ openapi: 3.0.0
 info:
   title: Pletyvo API
   description: |-
-    The API of a Pletyvo instance, used by its web app.
+    The API of a Pletyvo instance, used by its web app and the phone app.
 
     - **Signing in.** `POST /api/v1/auth/login` (or `register`) answers with an access token for `Authorization: Bearer` and sets the refresh token as an HttpOnly cookie. When the access token expires, `POST /api/v1/auth/refresh` gives a new one. Those cookie routes accept the instance's own web app as the only Origin.
+    - **Signing in from the phone app.** The same routes under `/api/v1/auth/app/` give and take both tokens in the body, without cookies, and need the header `X-Pletyvo-App`.
     - **Errors** are `{ statusCode, errorCode, message }`: `errorCode` is stable for programs; `message` is for people, in the language of `Accept-Language` (en, uk). Invalid input is 400 `VALIDATION_FAILED` with one `issues` entry per field.
     - **Not found and not allowed to see** look the same (404), so the API doesn't tell whether a hidden profile or post exists.
     - **Times** are ISO 8601 in UTC; **ids** are UUIDv7.
@@ -872,6 +873,507 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: "- `SESSION_NOT_FOUND`: The user has no active sign-in with this id."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/app/register:
+    post:
+      summary: Create an account and sign in from the phone app
+      description: "`POST /api/v1/auth/register` for the phone app: also there, an instance with REQUIRE_EMAIL_CONFIRMATION creates nothing yet, answers 202 and emails a code for `register/verify`."
+      operationId: appAuthRegister
+      tags:
+        - AppAuth
+      security: []
+      parameters:
+        - name: X-Pletyvo-App
+          in: header
+          description: The app's platform and version, such as `ios/1.0.0`.
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  maxLength: 254
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 1024
+                username:
+                  description: 3 to 30 of a-z, 0-9 and _ (stored lowercase); some names are reserved.
+                  type: string
+                locale:
+                  description: The account language; the request language when left out.
+                  type: string
+                  enum:
+                    - en
+                    - uk
+                captchaToken:
+                  description: hCaptcha's response token. Required when `GET /api/v1/instance` gives `captcha`; ignored otherwise.
+                  type: string
+                  minLength: 1
+                  maxLength: 16384
+              required:
+                - email
+                - password
+                - username
+      responses:
+        "201":
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppTokens"
+        "202":
+          description: "REQUIRE_EMAIL_CONFIRMATION is on: a code is on its way to the address."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingSignup"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `CAPTCHA_FAILED`: hCaptcha is on and `captchaToken` is missing, malformed, wrong, expired or already used.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `REGISTRATION_CLOSED`: The instance takes no new accounts (ALLOW_NEW_USERS=false).
+            - `APP_HEADER_REQUIRED`: The request has no `X-Pletyvo-App` header.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |-
+            - `EMAIL_TAKEN`: An account already uses this email (only without REQUIRE_EMAIL_CONFIRMATION).
+            - `NAME_TAKEN`: The username is taken (or reserved).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: |-
+            - `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again.
+            - `EMAIL_LIMIT`: The address got 10 codes in the last day; try again later.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: "- `CAPTCHA_UNAVAILABLE`: hCaptcha is on but couldn't check the token: it didn't answer, or the instance's keys are wrong."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/app/register/verify:
+    post:
+      summary: Finish a sign-up with its emailed code from the phone app
+      description: Creates the account of a sign-up that `register` answered with 202, its email confirmed, and signs in. A code works for 10 minutes and takes 5 wrong tries.
+      operationId: appAuthVerifySignup
+      tags:
+        - AppAuth
+      security: []
+      parameters:
+        - name: X-Pletyvo-App
+          in: header
+          description: The app's platform and version, such as `ios/1.0.0`.
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                signupId:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{22}$
+                  description: The `signupId` of `POST /api/v1/auth/register`.
+                code:
+                  type: string
+                  pattern: ^\d{6}$
+                  description: The 6 digits the email gave.
+              required:
+                - signupId
+                - code
+      responses:
+        "201":
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppTokens"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `CODE_INVALID`: Not the code that was sent. The code still works.
+            - `CODE_EXPIRED`: The code is older than 10 minutes or took 5 wrong tries: `register/resend` sends a new one.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `REGISTRATION_CLOSED`: The instance takes no new accounts (ALLOW_NEW_USERS=false).
+            - `APP_HEADER_REQUIRED`: The request has no `X-Pletyvo-App` header.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `SIGNUP_NOT_FOUND`: No such sign-up: it expired (an hour after it began), was finished, or never existed."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: |-
+            - `EMAIL_TAKEN`: Someone else confirmed this email first.
+            - `NAME_TAKEN`: Someone else took this username first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/app/register/resend:
+    post:
+      summary: Send a new sign-up code from the phone app
+      description: A new code for a sign-up that `register` answered with 202; the last one stops working. One a minute, 5 per sign-up (the first included).
+      operationId: appAuthResendSignupCode
+      tags:
+        - AppAuth
+      security: []
+      parameters:
+        - name: X-Pletyvo-App
+          in: header
+          description: The app's platform and version, such as `ios/1.0.0`.
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                signupId:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{22}$
+                  description: The `signupId` of `POST /api/v1/auth/register`.
+                captchaToken:
+                  description: hCaptcha's response token. Required when `GET /api/v1/instance` gives `captcha`; ignored otherwise.
+                  type: string
+                  minLength: 1
+                  maxLength: 16384
+              required:
+                - signupId
+      responses:
+        "200":
+          description: A new code is on its way.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingSignup"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `CAPTCHA_FAILED`: hCaptcha is on and `captchaToken` is missing, malformed, wrong, expired or already used.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `REGISTRATION_CLOSED`: The instance takes no new accounts (ALLOW_NEW_USERS=false).
+            - `APP_HEADER_REQUIRED`: The request has no `X-Pletyvo-App` header.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: "- `SIGNUP_NOT_FOUND`: No such sign-up: it expired (an hour after it began), was finished, or never existed."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: |-
+            - `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again.
+            - `RESEND_TOO_SOON`: Less than a minute since the last code.
+            - `RESEND_LIMIT`: The sign-up sent its 5 codes: start again.
+            - `EMAIL_LIMIT`: The address got 10 codes in the last day; try again later.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: "- `CAPTCHA_UNAVAILABLE`: hCaptcha is on but couldn't check the token: it didn't answer, or the instance's keys are wrong."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/app/login:
+    post:
+      summary: Sign in with email and password from the phone app
+      operationId: appAuthLogin
+      tags:
+        - AppAuth
+      security: []
+      parameters:
+        - name: X-Pletyvo-App
+          in: header
+          description: The app's platform and version, such as `ios/1.0.0`.
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  minLength: 1
+                  maxLength: 254
+                password:
+                  type: string
+                  minLength: 1
+                  maxLength: 1024
+                captchaToken:
+                  description: hCaptcha's response token. Required when `GET /api/v1/instance` gives `captcha`; ignored otherwise.
+                  type: string
+                  minLength: 1
+                  maxLength: 16384
+              required:
+                - email
+                - password
+      responses:
+        "200":
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppTokens"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+            - `CAPTCHA_FAILED`: hCaptcha is on and `captchaToken` is missing, malformed, wrong, expired or already used.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `INVALID_CREDENTIALS`: No account has this email and password."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: |-
+            - `ACCOUNT_DISABLED`: The account is banned on this server.
+            - `ACCOUNT_BLOCKED`: An administrator blocked the account for a while: `block` says until when, and why. Told only for the right password.
+            - `APP_HEADER_REQUIRED`: The request has no `X-Pletyvo-App` header.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: "- `CAPTCHA_UNAVAILABLE`: hCaptcha is on but couldn't check the token: it didn't answer, or the instance's keys are wrong."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/app/refresh:
+    post:
+      summary: Get the phone app's next tokens
+      description: "Spends the refresh token for a new pair. When no answer comes, ask again with the same `attempt`: it gives the same refresh token again, as long as that one is unused. Any other second use of a refresh token ends the sign-in. A sign-in lasts for as long as it is used: it ends after 90 days without a refresh (APP_SIGN_IN_TTL)."
+      operationId: appAuthRefresh
+      tags:
+        - AppAuth
+      security: []
+      parameters:
+        - name: X-Pletyvo-App
+          in: header
+          description: The app's platform and version, such as `ios/1.0.0`.
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{43}$
+                  description: The refresh token the last answer gave.
+                attempt:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{22,43}$
+                  description: "A random number the app makes up for this refresh: 16 to 32 bytes, in base64url. When no answer comes, it asks again with the same one."
+              required:
+                - refreshToken
+                - attempt
+      responses:
+        "200":
+          description: The next tokens.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppTokens"
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: "- `SESSION_ENDED`: The sign-in has ended (signed out, unused for too long, or its token was reused), or no such token was given out."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `APP_HEADER_REQUIRED`: The request has no `X-Pletyvo-App` header."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: "- `TOO_MANY_REQUESTS`: Too many requests from this user (or address, when signed out). Wait and try again."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/v1/auth/app/logout:
+    post:
+      summary: Sign out of the phone app
+      description: Ends the sign-in of the refresh token, also of a spent one. Needs no access token, so it works after one expires.
+      operationId: appAuthLogout
+      tags:
+        - AppAuth
+      security: []
+      parameters:
+        - name: X-Pletyvo-App
+          in: header
+          description: The app's platform and version, such as `ios/1.0.0`.
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{43}$
+                  description: The refresh token the last answer gave.
+              required:
+                - refreshToken
+      responses:
+        "204":
+          description: Signed out.
+        "400":
+          description: |-
+            - `VALIDATION_FAILED`: A parameter or the body is invalid; `issues` says what is wrong with each field.
+            - `BAD_REQUEST`: The body isn't valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: "- `APP_HEADER_REQUIRED`: The request has no `X-Pletyvo-App` header."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: "- `PAYLOAD_TOO_LARGE`: The body is over 100 KB."
           content:
             application/json:
               schema:
@@ -16196,18 +16698,35 @@ components:
           type: string
           format: date-time
         expiresAt:
-          description: When it ends however often it refreshes.
+          description: "When it ends: in the web app, however often it refreshes; in the phone app, unless it refreshes before."
           type: string
           format: date-time
         current:
           type: boolean
-          description: Whether it's the sign-in of this request's refresh cookie.
+          description: Whether it's the sign-in of this request's refresh cookie. Never true for the phone app, which sends none.
       required:
         - id
         - createdAt
         - lastUsedAt
         - expiresAt
         - current
+      additionalProperties: false
+    AppTokens:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          description: "JWT for `Authorization: Bearer`. Keep it in memory, not in storage."
+        expiresIn:
+          type: integer
+          description: Seconds until it expires.
+        refreshToken:
+          type: string
+          description: "Works once: `POST /api/v1/auth/app/refresh` trades it for the next one. Keep it in the system's secure storage."
+      required:
+        - accessToken
+        - expiresIn
+        - refreshToken
       additionalProperties: false
     ModeratedUserPage:
       type: object

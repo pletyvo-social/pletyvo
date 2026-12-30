@@ -11,6 +11,8 @@ import { InstanceModule } from '../instance/instance.module.js';
 import { ProfilesModule } from '../profiles/profiles.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { AllowedOriginGuard } from './allowed-origin.guard.js';
+import { AppAuthController } from './app-auth.controller.js';
+import { AppRequestGuard } from './app-request.guard.js';
 import { AppSignIns } from './app-sign-ins.js';
 import { RegistrationOpenGuard } from './registration-open.guard.js';
 import { AuthActivity } from './auth-activity.js';
@@ -53,7 +55,7 @@ import { SignupService } from './signup.service.js';
       defaultJobOptions: SIGNUP_MAIL_JOB_OPTIONS,
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, AppAuthController],
   providers: [
     JwtAuthProvider,
     PostgresRefreshTokenStore,
@@ -63,6 +65,7 @@ import { SignupService } from './signup.service.js';
     AuthActivity,
     RefreshCookie,
     AllowedOriginGuard,
+    AppRequestGuard,
     RegistrationOpenGuard,
     {
       provide: SIGNUP_SETTINGS,
