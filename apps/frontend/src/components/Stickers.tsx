@@ -234,18 +234,8 @@ function Choices({ warn, choose }: { warn: boolean; choose: (s: Sticker) => void
   const elsewhere = slug?.includes('@') ? slug : null
   const { loaded } = useResource<Packs>('/stickers/picker' + (slug && !elsewhere ? '?group=' + encodeURIComponent(slug) : ''))
   // A group's of another server come from there: added when they do, and left out when they don't.
-  const [theirs, setTheirs] = useState<Pack[]>([])
-  useEffect(() => {
-    if (!elsewhere) return
-    let live = true
-    api<Packs>('/groups/' + encodeURIComponent(elsewhere) + '/stickers').then(
-      (found) => live && setTheirs(found.packs),
-      () => undefined,
-    )
-    return () => {
-      live = false
-    }
-  }, [elsewhere])
+  const { loaded: their } = useResource<Packs>(elsewhere && '/groups/' + encodeURIComponent(elsewhere) + '/stickers')
+  const theirs = their.status === 'ready' ? their.data.packs : []
   const [tab, setTab] = useState<string>()
   const [search, setSearch] = useState('')
   const key = 'recent-stickers:' + profile?.username
