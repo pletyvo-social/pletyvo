@@ -529,6 +529,38 @@ describe('a group chat', () => {
       await until(() => expect(world.person(uriOf('irena'))?.state).toBe('invited'))
     })
 
+    it('keeps who was found while another name is looked up, and drops an answer that comes late', async () => {
+      const waiting = new Map<string, (page: unknown) => void>()
+      vi.mocked(client.api).mockImplementation((asked) => new Promise((done) => waiting.set(asked, done)))
+      const asks = (path: string) => until(() => expect([...waiting.keys()]).toContain(path))
+      const finds = (path: string, name: string) =>
+        act(async () => waiting.get(path)!({ items: [{ actor: summaryOf(uriOf(name)), friendship: 'none', local: true, self: false }], nextCursor: null }))
+      const offered = () => [...dialog().querySelectorAll('li button')].map((one) => one.getAttribute('aria-label'))
+      const [friends, ir, iro] = ['/friends?limit=50', '/search/people?q=ir&limit=50', '/search/people?q=iro&limit=50']
+      await fromMenu('Invite people')
+      await asks(friends)
+      await finds(friends, 'iryna')
+      await type(dialog().querySelector('input')!, 'ir')
+      await asks(ir)
+      expect(offered()).toEqual(['Invite iryna'])
+      await type(dialog().querySelector('input')!, 'iro')
+      await asks(iro)
+      await finds(iro, 'irodion')
+      await finds(ir, 'irena')
+      expect(offered()).toEqual(['Invite irodion'])
+    })
+
+    it('reads friends page by page until there is someone to choose from', async () => {
+      const friend = (name: string) => ({ actor: summaryOf(uriOf(name)) })
+      vi.mocked(client.api).mockImplementation(async (asked) =>
+        // A page of people who are in the group is nobody to choose from.
+        asked.includes('cursor=') ? { items: [friend('iryna')], nextCursor: null } : { items: Array(50).fill(friend('taras')), nextCursor: 'c1' },
+      )
+      await fromMenu('Invite people')
+      await until(() => expect(button('Invite iryna', dialog())).toBeDefined())
+      expect(vi.mocked(client.api).mock.calls.map(([asked]) => asked)).toEqual(['/friends?limit=50', '/friends?limit=50&cursor=c1'])
+    })
+
     it('starts an invitation at the search field', async () => {
       await fromMenu('Invite people')
       expect(document.activeElement).toBe(dialog().querySelector('input'))
@@ -564,10 +596,24 @@ describe('a group chat', () => {
         await until(() => expect(world.person(uriOf('bob@b.example'))?.state).toBe('invited'))
       })
 
-      it('says that nobody has that name there', async () => {
+      it('says that nobody has that name there, until another address is typed', async () => {
         answers(() => Promise.reject(new client.ApiError(404, 'ACTOR_NOT_FOUND', 'none')))
         await look()
         await until(() => expect(dialog().querySelector('[role="alert"]')?.textContent).toBe('b.example has nobody called @bob. Check the name.'))
+        await type(dialog().querySelector('input')!, '@bob@b.example.org')
+        expect(dialog().querySelector('[role="alert"]')).toBeNull()
+        expect(dialog().querySelector('[role="status"]')?.textContent).toBe('Looking on b.example.org…')
+      })
+
+      it('offers nobody found before while it looks', async () => {
+        vi.mocked(client.api).mockImplementation((asked) =>
+          asked.startsWith('/search/address') ? new Promise(() => {}) : Promise.resolve({ items: [{ actor: summaryOf(uriOf('iryna')) }], nextCursor: null }),
+        )
+        await fromMenu('Invite people')
+        await until(() => expect(button('Invite iryna', dialog())).toBeDefined())
+        await type(dialog().querySelector('input')!, '@bob@b.example')
+        expect(button('Invite iryna', dialog())).toBeUndefined()
+        expect(dialog().querySelector('[role="status"]')?.textContent).toBe('Looking on b.example…')
       })
 
       it('says that the server is silent, and asks it again', async () => {

@@ -1,28 +1,22 @@
 import type { TFunction } from 'i18next'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { ActorAvatar } from '../../components/ActorAvatar'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { TextField } from '../../components/TextField'
-import { api, ApiError } from '../../lib/api'
+import { ApiError } from '../../lib/api'
 import { type Device, KeysChangedError } from '../../lib/e2ee/device'
 import type { GroupMember } from '../../lib/messages/groupApi'
+import { useInvitees } from '../../lib/messages/invitees'
 import { useMyProfile } from '../../lib/myProfile'
-import { addressErrorText, addressOf, mayFindLater, type PersonResult, searchPaths } from '../../lib/search'
-import { type ActorSummary, actorName, type FriendView, type Page, serverOf } from '../../lib/views'
+import { addressErrorText, addressOf, mayFindLater } from '../../lib/search'
+import { type ActorSummary, actorName, serverOf } from '../../lib/views'
 import { ChangedKeys } from './ChangedKeys'
 import { ChatDialog } from './ChatDialog'
 import { isNotFederated, messagingErrorText } from './errors'
 import styles from './Messages.module.css'
-
-/** Wait this long after the last keystroke before looking people up; longer before asking another server. */
-const SEARCH_DELAY = 300
-const ADDRESS_DELAY = 600
-const PAGE = 50
-/** As many friends to choose from are enough; the rest are found by name. */
-const ENOUGH = 20
 
 type Props = {
   device: Device
@@ -48,12 +42,9 @@ function People({ device, members, onInvite, onClose }: Props) {
   const { t } = useTranslation()
   const { profile } = useMyProfile()
   const [typed, setTyped] = useState('')
-  const [found, setFound] = useState<{ asked: string; people: ActorSummary[] } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [invited, setInvited] = useState<ReadonlySet<string>>(new Set())
   const [failure, setFailure] = useState<{ who: ActorSummary; error: unknown } | null>(null)
-  const [loadError, setLoadError] = useState<{ asked: string; error: unknown } | null>(null)
-  const [attempt, setAttempt] = useState(0)
   // Those in the group when this opened; whom the person invites here stays, marked.
   const [inIt] = useState(() => new Set(members.map((member) => member.actor.url)))
   const here = serverOf(profile.handle)
@@ -61,52 +52,10 @@ function People({ device, members, onInvite, onClose }: Props) {
   // Someone of another server: that one is asked.
   const elsewhere = address && address.host !== here ? address : null
   const query = elsewhere ? `@${elsewhere.name}@${elsewhere.host}` : address ? address.name : typed.trim().replace(/^@/, '')
+  const { found, error: failed, retry } = useInvitees(query, inIt)
   // While a name is typed those found before stay; at an address there is one person or none.
   const people = elsewhere && found?.asked !== query ? null : (found?.people.filter((actor) => !inIt.has(actor.url)) ?? null)
-  const failed = loadError?.asked === query ? loadError.error : null
   const alreadyIn = elsewhere && people?.length === 0
-
-  useEffect(() => {
-    let live = true
-    const byAddress = query.lastIndexOf('@') > 0
-    const timer = setTimeout(
-      () => {
-        const findFriends = async () => {
-          const friends: ActorSummary[] = []
-          let cursor: string | null = null
-          do {
-            const params = new URLSearchParams({ limit: String(PAGE), ...(cursor && { cursor }) })
-            const page: Page<FriendView> = await api<Page<FriendView>>(`/friends?${params}`)
-            friends.push(...page.items.map((friend) => friend.actor).filter((actor) => !inIt.has(actor.url)))
-            cursor = page.nextCursor
-          } while (cursor && friends.length < ENOUGH)
-          return friends
-        }
-        const findAnyone = async () => {
-          const { items } = await api<Page<PersonResult>>(`${searchPaths.people(query)}&limit=${PAGE}`)
-          const isFriend = ({ friendship }: PersonResult) => Number(friendship === 'friends')
-          return items
-            .filter(({ self }) => !self)
-            .sort((a, b) => isFriend(b) - isFriend(a))
-            .map(({ actor }) => actor)
-        }
-        const findThere = async () => [(await api<PersonResult>(searchPaths.address(query))).actor]
-        ;(byAddress ? findThere() : query ? findAnyone() : findFriends()).then(
-          (now) => {
-            if (!live) return
-            setFound({ asked: query, people: now })
-            setLoadError(null)
-          },
-          (error: unknown) => live && setLoadError({ asked: query, error }),
-        )
-      },
-      byAddress ? ADDRESS_DELAY : query ? SEARCH_DELAY : 0,
-    )
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [query, inIt, attempt])
 
   /** `first`: what has to happen before. */
   const invite = (who: ActorSummary, first?: () => Promise<void>) => {
@@ -165,14 +114,7 @@ function People({ device, members, onInvite, onClose }: Props) {
         <div className={styles.groupLookup} role="alert">
           <p className={styles.error}>{elsewhere ? addressErrorText(failed, elsewhere) : messagingErrorText(failed)}</p>
           {mayFindLater(failed) && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setLoadError(null)
-                setAttempt((now) => now + 1)
-              }}
-            >
+            <Button variant="secondary" size="sm" onClick={retry}>
               {t('app.retry')}
             </Button>
           )}
