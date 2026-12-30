@@ -131,6 +131,20 @@ describe('useConversations', () => {
     expect(shown()).toEqual(ids(0, 20))
   })
 
+  it('says that the list couldn’t be read, also when an event asked for it again meanwhile', async () => {
+    held = []
+    await show()
+    await says(message)
+    expect(asked()).toHaveLength(2)
+    gate = () => Promise.reject(new Error('lost'))
+    await act(async () => list.reload())
+    expect(list).toMatchObject({ status: 'failed', items: [] })
+    // The answers it no longer waits for change nothing.
+    await release()
+    await release()
+    expect(list.status).toBe('failed')
+  })
+
   it('drops an event for the list it leaves: the other one is being read already', async () => {
     await show('chats')
     asked()

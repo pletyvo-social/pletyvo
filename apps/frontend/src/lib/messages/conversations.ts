@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useList } from '../query/useList'
 import type { Page } from '../views'
 import { type Conversation, listConversations } from './api'
-import { onMessageEvent } from './events'
+import { useRefreshOnEvents } from './useRefreshOnEvents'
 
 /*
  * The person's chats, or the requests that wait for them: newest activity
@@ -10,8 +10,6 @@ import { onMessageEvent } from './events'
  */
 
 const PAGE = 20
-/** Read again at most this often while events come in a burst. */
-const SETTLE_MS = 300
 
 export type ConversationList = {
   status: 'loading' | 'ready' | 'failed'
@@ -23,8 +21,6 @@ export type ConversationList = {
   /** Reads again, keeping what's shown meanwhile. */
   reload: () => void
 }
-
-type State = Omit<ConversationList, 'loadMore' | 'retry' | 'reload'> & { list: string; cursor: string | null }
 
 /** The most a request for the list takes. */
 const MOST = 50
@@ -45,75 +41,25 @@ export async function readShown(list: 'chats' | 'requests', count: number): Prom
   return { items, nextCursor: cursor }
 }
 
+const NONE: Conversation[] = []
+
 export function useConversations(list: 'chats' | 'requests'): ConversationList {
-  const [state, setState] = useState<State>({ list, status: 'loading', error: null, items: [], more: 'idle', cursor: null })
-  const asked = useRef(0)
-  const shown = state.list === list ? state : { list, status: 'loading' as const, error: null, items: [], more: 'idle' as const, cursor: null }
+  const { loaded, restart, refresh, loadMore } = useList<Conversation>(['conversations', list], {
+    first: (shown) => readShown(list, shown),
+    next: (cursor) => listConversations(list, PAGE, cursor),
+    idOf: (conversation) => conversation.id,
+  })
+  // A key, or a reaction, changes nothing the list shows.
+  useRefreshOnEvents(list, refresh, ({ event }) => event !== 'group_chat' && event !== 'chat_key' && event !== 'message_reaction')
 
-  const read = useCallback(
-    async (quiet: boolean, count: number) => {
-      const mine = ++asked.current
-      if (!quiet) setState({ list, status: 'loading', error: null, items: [], more: 'idle', cursor: null })
-      try {
-        const page = await readShown(list, count)
-        if (mine !== asked.current) return
-        setState({ list, status: 'ready', error: null, items: page.items, more: page.nextCursor ? 'idle' : 'done', cursor: page.nextCursor })
-      } catch (error) {
-        if (mine !== asked.current) return
-        if (!quiet) setState((now) => ({ ...now, list, status: 'failed', error }))
-      }
-    },
-    [list],
-  )
-
-  useEffect(() => {
-    void read(false, PAGE)
-  }, [read])
-
-  const countRef = useRef(0)
-  countRef.current = shown.items.length
-
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const off = onMessageEvent((event) => {
-      // A key, or a reaction, changes nothing the list shows.
-      if (event.event === 'group_chat' || event.event === 'chat_key' || event.event === 'message_reaction') return
-      clearTimeout(timer)
-      timer = setTimeout(() => void read(true, countRef.current), SETTLE_MS)
-    })
-    return () => {
-      clearTimeout(timer)
-      off()
-    }
-  }, [read])
-
-  const loadMore = () => {
-    if (!state.cursor || state.more === 'loading' || state.list !== list) return
-    const cursor = state.cursor
-    setState((now) => ({ ...now, more: 'loading' }))
-    listConversations(list, PAGE, cursor).then(
-      (page) =>
-        setState((now) =>
-          now.list !== list
-            ? now
-            : {
-                ...now,
-                items: [...now.items, ...page.items.filter((item) => !now.items.some((known) => known.id === item.id))],
-                cursor: page.nextCursor,
-                more: page.nextCursor ? 'idle' : 'done',
-              },
-        ),
-      () => setState((now) => ({ ...now, more: 'failed' })),
-    )
-  }
-
+  const shown = loaded.status === 'ready' ? loaded.data : null
   return {
-    status: shown.status,
-    error: shown.error,
-    items: shown.items,
-    more: shown.more,
+    status: loaded.status,
+    error: loaded.status === 'failed' ? loaded.error : null,
+    items: shown?.items ?? NONE,
+    more: shown?.more ?? 'idle',
     loadMore,
-    retry: () => void read(false, PAGE),
-    reload: () => void read(true, countRef.current),
+    retry: restart,
+    reload: () => void refresh(),
   }
 }
