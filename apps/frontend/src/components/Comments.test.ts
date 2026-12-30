@@ -547,6 +547,11 @@ describe('Comments: the list', () => {
     expect(counted).toBe(1)
     await asked[0].answer([comment(10), comment(9)])
     expect(shown()).toEqual(['9', '10'])
+
+    vi.mocked(deleteComment).mockResolvedValueOnce(undefined)
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('button[aria-label="Delete comment by Lesia"]')].at(-1)!.click())
+    await act(async () => [...host.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent === 'Delete')!.click())
+    expect(shown()).toEqual(['9'])
   })
 
   it('takes a deleted one out, for good, and an answer to it names it no more', async () => {

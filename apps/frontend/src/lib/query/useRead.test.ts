@@ -96,15 +96,15 @@ describe('useRead', () => {
   })
 
   it('has the same edit() while it shows the same reading, for what is remembered with it', async () => {
-    open({ page: '/a' })
+    open({ page: '/a', aside: '/a' })
     await server.answer('/a', 'one')
     const { edit } = places.page
     act(() => edit((value) => `${value}!`))
     expect(places.page.edit).toBe(edit)
     act(() => places.page.restart())
-    // From before it started over: there is nothing of that left to change.
-    act(() => edit(() => 'old'))
-    expect(now()).toBe('loading')
+    // It started over: there is nothing here to change, though the other place still shows it.
+    act(() => places.page.edit(() => 'old'))
+    expect([now(), now('aside')]).toEqual(['loading', 'one!'])
     await server.answer('/a', 'two')
     act(() => places.page.edit((value) => `${value}!`))
     expect(now()).toBe('two!')

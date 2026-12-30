@@ -6,11 +6,13 @@ import { Link } from 'react-router'
 import { errorText } from '../lib/api'
 import { insertAtCaret } from '../lib/insertAtCaret'
 import { asOf, type Identity } from '../lib/personas'
-import { COMMENT_LIMIT, type Comment, deleteComment, fetchComments, mergeComments, postComment } from '../lib/comments'
+import { COMMENT_LIMIT, type Comment, deleteComment, postComment } from '../lib/comments'
 import { initialOf, nameOf, useMyProfile } from '../lib/myProfile'
 import { useDraftImages } from '../lib/draftImages'
 import { cleanPostHtml, postPlainText, postSource } from '../lib/postHtml'
 import { editWords, POST_LIMITS, type Post } from '../lib/posts'
+import { useList } from '../lib/query/useList'
+import { useComments } from '../lib/useComments'
 import { useLike } from '../lib/useLike'
 import { useReactions } from '../lib/useReactions'
 import { fetchReactors, type ReactorPage } from '../lib/reactions'
@@ -27,9 +29,6 @@ import { Gallery } from './Gallery'
 import { Icon } from './Icon'
 import styles from './Comments.module.css'
 
-/** Comments shown when the list opens; older ones come a page at a time. */
-const FIRST_PAGE = 3
-const PAGE_SIZE = 20
 /** The counter shows once this few characters are left. */
 const COUNTER_FROM = 200
 
@@ -47,15 +46,6 @@ type Props = {
   hidden?: boolean
 }
 
-type State = {
-  status: 'loading' | 'ready' | 'failed'
-  /** Oldest first, as shown. */
-  items: Comment[]
-  /** For the next, older page; null once there is none. */
-  cursor: string | null
-  more: 'idle' | 'loading' | 'failed'
-}
-
 /**
  * A post's comments: a flat list, oldest to newest, the latest few first,
  * and the form for a new one when the viewer may comment.
@@ -64,60 +54,17 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
   const { t } = useTranslation()
   const { profile: mine } = useMyProfile()
   const waiting = useCommentsWaiting(post.wall.id)
-  const [attempt, setAttempt] = useState(0)
-  const [state, setState] = useState<State>({ status: 'loading', items: [], cursor: null, more: 'idle' })
+  const { status, items, earlier, ...comments } = useComments(post.id)
   const [deleting, setDeleting] = useState<Comment | null>(null)
   const [deleteError, setDeleteError] = useState('')
   const [answering, setAnswering] = useState<Comment | null>(null)
-
-  useEffect(() => {
-    let live = true
-    fetchComments(post.id, FIRST_PAGE).then(
-      (page) => {
-        if (!live) return
-        // Keeps a comment sent while the list was loading, and doesn't show it twice.
-        setState((s) => ({
-          status: 'ready',
-          items: mergeComments(s.items, page.items),
-          cursor: page.nextCursor,
-          more: 'idle',
-        }))
-      },
-      () => {
-        if (live) setState((s) => ({ ...s, status: 'failed' }))
-      },
-    )
-    return () => {
-      live = false
-    }
-  }, [post.id, attempt])
-
-  function loadEarlier() {
-    if (!state.cursor || state.more === 'loading') return
-    setState((s) => ({ ...s, more: 'loading' }))
-    fetchComments(post.id, PAGE_SIZE, state.cursor).then(
-      (page) =>
-        setState((s) => ({
-          ...s,
-          items: mergeComments(s.items, page.items),
-          cursor: page.nextCursor,
-          more: 'idle',
-        })),
-      () => setState((s) => ({ ...s, more: 'failed' })),
-    )
-  }
 
   async function remove(comment: Comment) {
     setDeleting(null)
     setDeleteError('')
     try {
       await deleteComment(comment)
-      setState((s) => ({
-        ...s,
-        items: s.items
-          .filter((c) => c.id !== comment.id)
-          .map((c) => (c.replyTo?.id === comment.id ? { ...c, replyTo: null } : c)),
-      }))
+      comments.remove(comment.id)
       setAnswering((now) => (now?.id === comment.id ? null : now))
       onCountChange(-1)
     } catch {
@@ -125,41 +72,39 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
     }
   }
 
-  const earlier = state.cursor ? Math.max(count - state.items.length, 1) : 0
-
   return (
     <section id={id} className={styles.comments} aria-label={t('comments.title')} hidden={hidden}>
-      {state.status === 'loading' && <p className={styles.note}>{t('comments.loading')}</p>}
-      {state.status === 'failed' && (
+      {status === 'loading' && <p className={styles.note}>{t('comments.loading')}</p>}
+      {status === 'failed' && (
         <p className={styles.note}>
           {t('comments.loadFailed')}{' '}
-          <button type="button" className={styles.linkButton} onClick={() => setAttempt((n) => n + 1)}>
+          <button type="button" className={styles.linkButton} onClick={comments.retry}>
             {t('comments.retry')}
           </button>
         </p>
       )}
 
-      {state.status === 'ready' && (
+      {status === 'ready' && (
         <>
-          {earlier > 0 && (
-            <button type="button" className={styles.linkButton} onClick={loadEarlier} disabled={state.more === 'loading'}>
-              {state.more === 'failed' ? t('comments.earlierFailed') : t('comments.earlier', { count: earlier })}
+          {earlier !== 'done' && (
+            <button type="button" className={styles.linkButton} onClick={comments.loadEarlier} disabled={earlier === 'loading'}>
+              {earlier === 'failed' ? t('comments.earlierFailed') : t('comments.earlier', { count: Math.max(count - items.length, 1) })}
             </button>
           )}
-          {state.items.length === 0 ? (
+          {items.length === 0 ? (
             <p className={styles.note}>{post.permissions.comment ? t('comments.empty') : t('comments.emptyReadOnly')}</p>
           ) : (
             <ul className={styles.list}>
-              {state.items.map((comment) => (
+              {items.map((comment) => (
                 <CommentItem
                   key={comment.id}
                   comment={comment}
                   canReact={!post.wordsOnly}
-                  answersShown={state.items.some((c) => c.id === comment.replyTo?.id)}
+                  answersShown={items.some((c) => c.id === comment.replyTo?.id)}
                   onReply={
                     post.permissions.comment && !post.wordsOnly && !waiting ? () => setAnswering({ ...comment }) : undefined
                   }
-                  onEdited={(now) => setState((s) => ({ ...s, items: s.items.map((c) => (c.id === now.id ? now : c)) }))}
+                  onEdited={comments.update}
                   onDelete={() => setDeleting(comment)}
                 />
               ))}
@@ -182,7 +127,7 @@ export function Comments({ post, id, count, onCountChange, autoFocus = false, hi
           answering={answering}
           onAnswered={() => setAnswering(null)}
           onPosted={(comment) => {
-            setState((s) => ({ ...s, items: mergeComments(s.items, [comment]) }))
+            comments.add(comment)
             onCountChange(1)
           }}
         />
@@ -414,34 +359,15 @@ const namesOf = (page: ReactorPage) => page.items.map((each) => ({ name: actorNa
 /** Everyone who reacted to a comment, each with their emoji, the newest first. */
 function WhoReacted({ commentId, close }: { commentId: string; close: () => void }) {
   const { t } = useTranslation()
-  const [page, setPage] = useState<ReactorPage | 'failed'>()
-  const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle')
-  const live = useRef(true)
-  useEffect(() => {
-    live.current = true
-    fetchReactors(commentId).then(
-      (found) => live.current && setPage(found),
-      () => live.current && setPage('failed'),
-    )
-    return () => {
-      live.current = false
-    }
-  }, [commentId])
-  const showMore = () => {
-    if (!page || page === 'failed' || !page.nextCursor || more === 'loading') return
-    setMore('loading')
-    fetchReactors(commentId, page.nextCursor).then(
-      (next) => {
-        if (!live.current) return
-        setPage({ items: [...page.items, ...next.items], nextCursor: next.nextCursor })
-        setMore('idle')
-      },
-      () => live.current && setMore('failed'),
-    )
-  }
+  const { loaded, loadMore } = useList(['reactors', commentId], {
+    first: () => fetchReactors(commentId),
+    next: (cursor) => fetchReactors(commentId, cursor),
+    idOf: ({ actor }) => actor.id,
+  })
+  const page = loaded.status === 'ready' ? loaded.data : null
   return (
     <Sheet title={t('reactions.who')} close={close}>
-      {page === 'failed' ? (
+      {loaded.status === 'failed' ? (
         <p>{t('reactions.loadFailed')}</p>
       ) : !page ? (
         <p>…</p>
@@ -456,9 +382,9 @@ function WhoReacted({ commentId, close }: { commentId: string; close: () => void
               </li>
             ))}
           </ul>
-          {more === 'failed' && <p role="alert">{t('reactions.loadFailed')}</p>}
-          {page.nextCursor && (
-            <button type="button" className={styles.metaButton} disabled={more === 'loading'} onClick={showMore}>
+          {page.more === 'failed' && <p role="alert">{t('reactions.loadFailed')}</p>}
+          {page.more !== 'done' && (
+            <button type="button" className={styles.metaButton} disabled={page.more === 'loading'} onClick={loadMore}>
               {t('reactions.showMore')}
             </button>
           )}
