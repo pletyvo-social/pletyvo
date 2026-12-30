@@ -54,6 +54,7 @@ const upload = ({ method, url, headers, body, onProgress, signal }: UploadReques
 
 export const browser: Platform = {
   server: () => '',
+  signIn: null,
   settings: {
     ...kept(() => localStorage),
     onElsewhere: (key, changed) => listen<StorageEvent>(window, 'storage', (event) => event.key === key && changed()),

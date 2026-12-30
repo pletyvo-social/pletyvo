@@ -1,7 +1,7 @@
-import type { AccessToken, AccountBlock, FieldIssue, PendingSignupAnswer } from '@pletyvo/types'
+import type { AccessToken, AccountBlock, AppTokens, FieldIssue, PendingSignupAnswer } from '@pletyvo/types'
 import i18n from 'i18next'
 import { received, type PendingSignup } from './pendingSignup'
-import { platform } from './platform'
+import { credentials, platform, type SignInKeeper } from './platform'
 import { accessToken, clearSession, refreshed, sessionGeneration, signedIn, switchedAccount } from './session'
 
 /**
@@ -149,6 +149,9 @@ let refreshing: { generation: number; token: Promise<string | null> } | null = n
  * without spending the cookie again. So no request, and no notification
  * stream, goes out as the other account.
  *
+ * The phone app sends the token it keeps instead (`nextTokens`). There is
+ * one sign-in at a time, so nothing brings another account's token.
+ *
  * A refresh is for the sign-in it was started in. One that ends after a
  * sign-out or a sign-in here keeps nothing and changes nothing, and one
  * whose turn at the lock comes after them isn't sent: it rejects with
@@ -161,8 +164,11 @@ export function refreshSession(): Promise<string | null> {
   if (refreshing?.generation === generation) return refreshing.token
   // Checked again once its turn comes: a refresh that waited behind a
   // sign-out or a sign-in isn't sent, so it doesn't spend the next one's cookie.
-  const spend = () =>
-    sessionGeneration() === generation ? api<AccessToken>('/auth/refresh', { method: 'POST', auth: false }) : Promise.reject(signedOut())
+  const spend = async () => {
+    if (sessionGeneration() !== generation) throw signedOut()
+    const { signIn } = platform()
+    return signIn ? nextTokens(signIn) : api<AccessToken>('/auth/refresh', { method: 'POST', auth: false })
+  }
   const token: Promise<string | null> = platform()
     .alone(REFRESH, spend)
     .then(
@@ -188,13 +194,66 @@ export function refreshSession(): Promise<string | null> {
 }
 
 /**
+ * What a sign-in route answers. The phone app may turn to another server
+ * meanwhile, and that one must not get this one's tokens: they are dropped.
+ */
+async function answerOf<T>(path: string, body: unknown): Promise<T> {
+  const { server } = platform()
+  const asked = server()
+  const answer = await api<T>(path, { method: 'POST', auth: false, body })
+  if (server() !== asked) throw signedOut()
+  return answer
+}
+
+/**
+ * The next tokens of the sign-in that the phone app keeps. The attempt is
+ * written down before it is sent. An answer that is lost, or that the phone
+ * can't write down, comes again: the next refresh repeats the attempt.
+ */
+async function nextTokens(keeper: SignInKeeper): Promise<AppTokens> {
+  const kept = await keeper.read()
+  if (!kept) throw signedOut()
+  const attempt = kept.attempt ?? keeper.newAttempt()
+  if (!kept.attempt) await keeper.write({ ...kept, attempt })
+  try {
+    const tokens = await answerOf<AppTokens>('/auth/app/refresh', { refreshToken: kept.refreshToken, attempt })
+    await keeper.write({ refreshToken: tokens.refreshToken, attempt: null }).catch(ignore)
+    return tokens
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'SESSION_ENDED') await keeper.write(null).catch(ignore)
+    throw error
+  }
+}
+
+/** The path of a sign-in route: the web's sets a cookie, the phone app's answers with the token. */
+const signInPath = (path: string) => (platform().signIn ? path.replace('/auth/', '/auth/app/') : path)
+
+/**
+ * Signed in here with what a sign-in route answered. The phone app keeps its
+ * token first. One that can't be kept would be lost with the app, so that
+ * sign-in ends on the server too, and nobody is signed in.
+ */
+async function begin(access: AccessToken | AppTokens): Promise<void> {
+  if ('refreshToken' in access) {
+    const { refreshToken } = access
+    try {
+      await platform().signIn?.write({ refreshToken, attempt: null })
+    } catch (error) {
+      await api('/auth/app/logout', { method: 'POST', auth: false, body: { refreshToken } }).catch(ignore)
+      throw error
+    }
+  }
+  signedIn(access)
+}
+
+/**
  * Signs in, or up, on this device: this tab becomes that account's. Like
  * `signOut()`, it takes the refresh lock. A refresh still running, in this
  * tab or another, ends first, in the sign-in it was for, so the cookie it
  * sets or clears can't land after this sign-in's.
  */
 export async function signIn(path: '/auth/login' | '/auth/register' | '/auth/register/verify', body: unknown): Promise<void> {
-  const send = async () => signedIn(await api<AccessToken>(path, { method: 'POST', auth: false, body }))
+  const send = async () => begin(await answerOf<AccessToken | AppTokens>(signInPath(path), body))
   await platform().alone(REFRESH, send)
 }
 
@@ -206,9 +265,9 @@ export async function signIn(path: '/auth/login' | '/auth/register' | '/auth/reg
  */
 export async function register(body: unknown): Promise<PendingSignup | null> {
   const send = async () => {
-    const answer = await api<AccessToken | PendingSignupAnswer>('/auth/register', { method: 'POST', auth: false, body })
+    const answer = await answerOf<AccessToken | AppTokens | PendingSignupAnswer>(signInPath('/auth/register'), body)
     if ('signupId' in answer) return received(answer)
-    signedIn(answer)
+    await begin(answer)
     return null
   }
   return platform().alone(REFRESH, send)
@@ -216,17 +275,24 @@ export async function register(body: unknown): Promise<PendingSignup | null> {
 
 /** A new code for a pending sign-up; the last one stops working. */
 export async function resendSignupCode(body: { signupId: string; captchaToken?: string }): Promise<PendingSignup> {
-  return received(await api<PendingSignupAnswer>('/auth/register/resend', { method: 'POST', auth: false, body }))
+  return received(await answerOf<PendingSignupAnswer>(signInPath('/auth/register/resend'), body))
 }
 
 /**
  * Signs out on this device: the server ends the refresh cookie's sign-in
- * and clears the cookie, then every tab goes to /login. It takes the
+ * and clears the cookie, or ends the one the phone app keeps, which then
+ * forgets it. After that every tab goes to /login. It takes the
  * refresh lock, so it doesn't race another tab's refresh with the cookie.
  * Rejects (and stays signed in) when the server couldn't do it.
  */
 export async function signOut(): Promise<void> {
-  const logout = () => api<void>('/auth/logout', { method: 'POST', auth: false })
+  const logout = async () => {
+    const { signIn } = platform()
+    if (!signIn) return api<void>('/auth/logout', { method: 'POST', auth: false })
+    const kept = await signIn.read()
+    if (kept) await api<void>('/auth/app/logout', { method: 'POST', auth: false, body: { refreshToken: kept.refreshToken } })
+    await signIn.write(null).catch(ignore)
+  }
   await platform().alone(REFRESH, logout)
   clearSession('signedOut')
 }
@@ -243,13 +309,25 @@ function unreachable() {
   return new ApiError(0, 'NETWORK_ERROR', i18n.t('app.errors.network'))
 }
 
+const ignore = () => undefined
+
 const addressOf = (path: string) => `${platform().server()}/api/v1${path}`
 
 const commonHeaders = () => ({ Accept: 'application/json', 'Accept-Language': i18n.resolvedLanguage ?? 'en' })
 
+/** The routes of the phone app's sign-in take only requests that name it: no web page can. */
+const appHeader = (path: string): Record<string, string> => {
+  const { signIn } = platform()
+  return signIn && path.startsWith('/auth/app/') ? { 'X-Pletyvo-App': signIn.app } : {}
+}
+
 async function request(path: string, init: { method: string; headers: Record<string, string>; body?: BodyInit }) {
   try {
-    return await fetch(addressOf(path), { ...init, credentials: 'same-origin', headers: { ...commonHeaders(), ...init.headers } })
+    return await fetch(addressOf(path), {
+      ...init,
+      credentials: credentials(),
+      headers: { ...commonHeaders(), ...appHeader(path), ...init.headers },
+    })
   } catch {
     throw unreachable()
   }

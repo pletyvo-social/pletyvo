@@ -33,6 +33,7 @@ export function testDevice() {
 
   const platform: Platform = {
     server: () => '',
+    signIn: null,
     settings: {
       ...kept(settings),
       onElsewhere: (key, changed) => {

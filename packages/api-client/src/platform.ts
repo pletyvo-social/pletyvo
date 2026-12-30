@@ -21,6 +21,25 @@ export type UploadRequest = {
   signal?: AbortSignal
 }
 
+/**
+ * The phone app's sign-in. A refresh token works once, and answers get lost
+ * on the way to a phone. So with the token the app sends an `attempt`, which
+ * it wrote down before: as long as it has no answer it sends the same two
+ * again, and the server answers the same.
+ */
+export type KeptSignIn = { refreshToken: string; attempt: string | null }
+
+/** Where an app keeps its sign-in itself. `read` and `write` reject when they can't. */
+export type SignInKeeper = {
+  /** The app and its version (`ios/1.0.0`), sent as `X-Pletyvo-App`. */
+  app: string
+  read: () => Promise<KeptSignIn | null>
+  /** Resolves once it is kept, or, for null, forgotten. */
+  write: (kept: KeptSignIn | null) => Promise<void>
+  /** 32 random bytes in base64url. */
+  newAttempt: () => string
+}
+
 export type Platform = {
   /**
    * The server the app talks to, as what comes before `/api/v1` in an
@@ -28,6 +47,8 @@ export type Platform = {
    * `https://example.org` in the phone app.
    */
   server: () => string
+  /** Null in a browser, where a cookie holds the sign-in. */
+  signIn: SignInKeeper | null
   /** Kept on this device. */
   settings: KeyValue & {
     /** Calls `changed` when another tab changed `key`; the answer stops it. */
@@ -64,6 +85,9 @@ export function platform(): Platform {
   if (!current) throw new Error('No platform yet: the app calls setPlatform() first')
   return current
 }
+
+/** Of each request: cookies go along in a browser, for the refresh token. The phone app sends none. */
+export const credentials = (): RequestCredentials => (platform().signIn ? 'omit' : 'same-origin')
 
 /** For modules that listen from the start of the app: runs `start` once there is a platform. */
 export function whenPlatform(start: (platform: Platform) => void): void {

@@ -1,5 +1,5 @@
 import { refreshSession } from './api'
-import { platform } from './platform'
+import { credentials, platform } from './platform'
 import { accessToken } from './session'
 
 /*
@@ -74,7 +74,7 @@ export function openStream({ opened, heard }: { opened: () => void; heard: (even
       if (!token) return // Signed out: the app shows the sign-in instead.
       const res = await fetch(`${server()}/api/v1/notifications/stream`, {
         headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
-        credentials: 'same-origin',
+        credentials: credentials(),
         signal: controller.signal,
       })
       if (res.status === 401) await refreshSession()
