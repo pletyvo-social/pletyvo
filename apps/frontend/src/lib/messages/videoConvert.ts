@@ -1,3 +1,4 @@
+import { typeOfFile } from '@pletyvo/api-client/uploads'
 import { MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import {
   BlobSource,
@@ -19,7 +20,6 @@ import {
   Quality,
   WEBM,
 } from 'mediabunny'
-import { typeOfFile } from '../uploads'
 import { baseType, isRound, PREVIEW_PX, videoType } from './files'
 import { AUDIO_BITS, COPIED_AUDIO_BITS, planVideo, type ReadyVideo, VideoError, type VideoFacts } from './video'
 

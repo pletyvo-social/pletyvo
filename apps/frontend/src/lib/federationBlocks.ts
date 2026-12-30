@@ -1,5 +1,5 @@
+import { api } from '@pletyvo/api-client/api'
 import type { BlockedDomain } from '@pletyvo/types'
-import { api } from './api'
 
 /** The rules, in order of their domain (a page at a time: `usePaged`). */
 export const BLOCKED_DOMAINS_PATH = '/admin/federation/blocks'

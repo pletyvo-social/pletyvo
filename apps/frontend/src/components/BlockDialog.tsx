@@ -1,7 +1,7 @@
+import { errorText } from '@pletyvo/api-client/api'
 import type { BlockInput } from '@pletyvo/types'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { errorText } from '../lib/api'
 import { BLOCK_MAX_DAYS, BLOCK_REASON_MAX } from '../lib/moderation'
 import { Button } from './Button'
 import { TextAreaField } from './TextAreaField'

@@ -1,9 +1,9 @@
+import * as client from '@pletyvo/api-client/api'
 import { act, createElement, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
-import * as client from '../../lib/api'
 import type { GroupDevice } from '../../lib/e2ee/groupDevice'
 import { GroupWorld, summaryOf, uriOf } from '../../lib/e2ee/groupWorld'
 import { unreadMessages } from '../../lib/messages/api'
@@ -31,7 +31,7 @@ vi.mock('../../lib/messages/groupApi', async (original) => ({
 }))
 vi.mock('../../lib/messages/api', async (original) => ({ ...(await original<object>()), unreadMessages: vi.fn(async () => ({ messages: 0, requests: 0 })) }))
 vi.mock('../../lib/e2ee/account', () => ({ ownKeysReplaced: vi.fn() }))
-vi.mock('../../lib/api', async (original) => ({ ...(await original<object>()), api: vi.fn() }))
+vi.mock('@pletyvo/api-client/api', async (original) => ({ ...(await original<object>()), api: vi.fn() }))
 
 let world: GroupWorld
 let olena: GroupDevice

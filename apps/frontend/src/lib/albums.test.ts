@@ -1,8 +1,8 @@
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
 import type { AlbumList } from '@pletyvo/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { tokenFor } from '../test/session'
 import { addPhotos, atMost, photosPath, photoTotals, pickPhotos, SLOW_DOWN, uploadAlbumPhoto } from './albums'
-import { clearSession, signedIn } from './session'
 
 const file = (name: string, type = 'image/jpeg', size = 1000) => new File([new Uint8Array(size)], name, { type })
 

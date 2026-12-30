@@ -1,13 +1,13 @@
+import { api, upload } from '@pletyvo/api-client/api'
+import { platform, setPlatform } from '@pletyvo/api-client/platform'
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
+import { uploadToStorage } from '@pletyvo/api-client/uploads'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { tokenFor } from '../test/session'
 import { sentFiles } from '../test/upload'
-import { api, upload } from './api'
 import { loadInstance } from './instance'
 import { startLiveNotifications } from './liveNotifications'
-import { platform, setPlatform } from './platform'
-import { clearSession, signedIn } from './session'
 import { stickerImage } from './stickers'
-import { uploadToStorage } from './uploads'
 
 /*
  * The phone app talks to the server the person picked, by its address; a

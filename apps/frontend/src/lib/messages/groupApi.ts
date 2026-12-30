@@ -1,3 +1,4 @@
+import { api } from '@pletyvo/api-client/api'
 import type { AccountRecordJson, GroupDepartureJson, GroupInviteJson } from '@pletyvo/e2ee'
 import type {
   GroupChat,
@@ -10,7 +11,6 @@ import type {
   GroupReactionList,
   TrustMarkJson,
 } from '@pletyvo/types'
-import { api } from '../api'
 
 /*
  * Group chats: `/api/v1/group-chats/*` (apps/backend/src/group-chats). As

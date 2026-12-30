@@ -1,6 +1,6 @@
+import { api, ApiError } from '@pletyvo/api-client/api'
+import { uploadImage } from '@pletyvo/api-client/media'
 import type { AlbumDraft, AlbumList, AlbumView } from '@pletyvo/types'
-import { api, ApiError } from './api'
-import { uploadImage } from './media'
 import { IMAGE_TYPES, LIMITS } from './myProfile'
 import { personPath } from './views'
 

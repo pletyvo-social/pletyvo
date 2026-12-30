@@ -9,8 +9,8 @@ import { askedServer, type AskedServer } from '../test/askedServer'
 import { StickerPicker } from './Stickers'
 
 let server: AskedServer
-vi.mock('../lib/api', async (original) => ({
-  ...(await original<typeof import('../lib/api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: (path: string, options?: object) => server.api(path, options),
 }))
 

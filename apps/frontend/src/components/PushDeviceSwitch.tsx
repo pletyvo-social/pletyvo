@@ -1,6 +1,6 @@
+import { errorText } from '@pletyvo/api-client/api'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { errorText } from '../lib/api'
 import { loadInstance } from '../lib/instance'
 import { currentSubscription, disablePush, enablePush, isIosTab, madeWith, pushSupported, saveAnswer } from '../lib/push'
 import { Button } from './Button'

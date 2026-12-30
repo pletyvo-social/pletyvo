@@ -1,8 +1,8 @@
+import { api } from '@pletyvo/api-client/api'
+import { onSignedOut } from '@pletyvo/api-client/session'
 import type { PendingPost } from '@pletyvo/types'
 import { useEffect, useRef } from 'react'
-import { api } from './api'
 import { type Shared, sharedRead } from './query/sharedRead'
-import { onSignedOut } from './session'
 
 /*
  * The user's posts whose photos and videos the server still processes

@@ -6,8 +6,8 @@ import { askedServer, type AskedServer } from '../test/askedServer'
 import { type PostStream, usePosts, withNewPost, withPinChange } from './usePosts'
 
 let server: AskedServer
-vi.mock('./api', async (original) => ({
-  ...(await original<typeof import('./api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: (path: string, options?: object) => server.api(path, options),
 }))
 

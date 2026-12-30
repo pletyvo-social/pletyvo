@@ -1,12 +1,12 @@
+import { platform, setPlatform } from '@pletyvo/api-client/platform'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { startLiveNotifications } from './liveNotifications'
 import { onMessageEvent, type MessageEvent } from './messages/events'
 import { refreshUnreadMessages } from './messages/unread'
 import { dismissedElsewhere, notificationsChanged, readElsewhere, refreshCount } from './notifications'
-import { platform, setPlatform } from './platform'
 
-vi.mock('./api', () => ({ refreshSession: vi.fn(() => Promise.resolve(null)) }))
-vi.mock('./session', () => ({ accessToken: () => 'token' }))
+vi.mock('@pletyvo/api-client/api', () => ({ refreshSession: vi.fn(() => Promise.resolve(null)) }))
+vi.mock('@pletyvo/api-client/session', () => ({ accessToken: () => 'token' }))
 vi.mock('./messages/unread', () => ({ refreshUnreadMessages: vi.fn(() => Promise.resolve()) }))
 vi.mock('./notifications', () => ({
   dismissedElsewhere: vi.fn(() => Promise.resolve()),

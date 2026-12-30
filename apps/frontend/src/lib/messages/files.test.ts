@@ -1,8 +1,8 @@
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
 import { type AttachmentRef, decryptFile, fromBase64Url, MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { tokenFor } from '../../test/session'
 import { sentFiles } from '../../test/upload'
-import { clearSession, signedIn } from '../session'
 import {
   baseType,
   isInlineImage,

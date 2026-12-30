@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { device } from '../test/device'
+import { device } from './test/device'
 import { refreshSession } from './api'
 import { accessToken } from './session'
 import { nextAttempt, openStream, parseSse, retryDelay, type SseEvent, type Stream } from './stream'

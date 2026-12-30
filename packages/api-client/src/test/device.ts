@@ -1,4 +1,4 @@
-import { aloneHere, type KeyValue, type Platform, setPlatform, type UploadRequest } from '../lib/platform'
+import { aloneHere, type KeyValue, type Platform, setPlatform, type UploadRequest } from '../platform'
 
 /*
  * A device for tests of the shared code, in place of a browser or a phone.

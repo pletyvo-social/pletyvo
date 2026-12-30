@@ -1,5 +1,5 @@
+import { ApiError, errorText } from '@pletyvo/api-client/api'
 import i18n from '../i18n'
-import { ApiError, errorText } from './api'
 
 /*
  * Search: `/api/v1/search` (apps/backend/src/search). Groups are found by

@@ -1,6 +1,6 @@
+import { upload } from '@pletyvo/api-client/api'
 import { type AttachmentRef, MAX_ATTACHMENTS, MAX_FILE_BYTES, toBase64Url } from '@pletyvo/e2ee'
 import type { MessageAttachment } from '@pletyvo/types'
-import { upload } from '../api'
 import { messagePlatform } from './platform'
 
 /*

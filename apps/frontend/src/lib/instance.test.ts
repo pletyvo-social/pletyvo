@@ -1,5 +1,5 @@
+import { tokenFor } from '@pletyvo/api-client/test/session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { tokenFor } from '../test/session'
 import { loadInstance, rulesChanged } from './instance'
 
 const INSTANCE = {
@@ -18,7 +18,7 @@ afterEach(() => vi.unstubAllGlobals())
 async function pageLoad() {
   vi.resetModules()
   await import('../test/platform')
-  return { ...(await import('./instance')), ...(await import('./session')) }
+  return { ...(await import('./instance')), ...(await import('@pletyvo/api-client/session')) }
 }
 const answering = (body: object) => {
   const fetch = vi.fn(async (_url: string) => new Response(JSON.stringify(body)))

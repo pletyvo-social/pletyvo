@@ -1,18 +1,18 @@
+import { ApiError } from '@pletyvo/api-client/api'
+import { uploadToStorage } from '@pletyvo/api-client/uploads'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
 import { heic, jpeg, pick, stubPictures } from '../test/pictures'
-import { ApiError } from '../lib/api'
 import { readHeic } from '../lib/heic'
-import { uploadToStorage } from '../lib/uploads'
 import { Composer } from './Composer'
 
 vi.mock('../lib/heic', async (original) => ({ ...(await original<object>()), readHeic: vi.fn() }))
 vi.mock('../lib/instance', () => ({
   loadInstance: () => Promise.resolve({ video: { maxBytes: 1000, maxSeconds: 60 } }),
 }))
-vi.mock('../lib/uploads', async (original) => ({ ...(await original<object>()), uploadToStorage: vi.fn() }))
+vi.mock('@pletyvo/api-client/uploads', async (original) => ({ ...(await original<object>()), uploadToStorage: vi.fn() }))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

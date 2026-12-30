@@ -1,9 +1,9 @@
+import { errorText, refreshSession } from '@pletyvo/api-client/api'
+import { accessToken, onSignedOut } from '@pletyvo/api-client/session'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { LoadState } from '../components/LoadState'
-import { errorText, refreshSession } from '../lib/api'
 import type { ReturnState } from '../lib/returnTo'
-import { accessToken, onSignedOut } from '../lib/session'
 
 /** `out`: the sign-in ended on its own; `signedOut`: the person signed out. */
 type State = 'checking' | 'in' | 'out' | 'signedOut' | 'failed'

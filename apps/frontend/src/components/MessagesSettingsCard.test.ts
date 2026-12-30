@@ -1,16 +1,16 @@
+import { clearSession } from '@pletyvo/api-client/session'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
-import { clearSession } from '../lib/session'
 import { askedServer, type AskedServer } from '../test/askedServer'
 import { MessagesSettingsCard } from './MessagesSettingsCard'
 
 let server: AskedServer
-vi.mock('../lib/api', async (original) => ({
-  ...(await original<typeof import('../lib/api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: (path: string, options?: object) => server.api(path, options),
 }))
 // Whether messages are on has its own tests; the people blocked are listed either way.

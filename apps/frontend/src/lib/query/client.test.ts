@@ -1,7 +1,7 @@
+import { platform } from '@pletyvo/api-client/platform'
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
 import { afterEach, describe, expect, it } from 'vitest'
-import { tokenFor } from '../../test/session'
-import { platform } from '../platform'
-import { clearSession, signedIn } from '../session'
 import { publicClient, scoped, sessionClient } from './client'
 
 const signIn = (who: string) => signedIn({ accessToken: tokenFor(who), expiresIn: 900 })

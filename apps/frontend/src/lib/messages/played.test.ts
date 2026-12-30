@@ -1,8 +1,8 @@
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { tokenFor } from '../../test/session'
-import { clearSession, signedIn } from '../session'
 import { isPlayed, markPlayed, usePlayed } from './played'
 
 /** The id of a message sent `ago` ms ago. */

@@ -1,7 +1,7 @@
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { tokenFor } from '../test/session'
 import { banUser, blockUser, listModeratedUsers, unbanUser, unblockUser, unverifyUser, verifyUser } from './moderation'
-import { clearSession, signedIn } from './session'
 
 const ADMIN = '0193a1c2-7d4e-7000-8000-000000000009'
 

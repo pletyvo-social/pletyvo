@@ -1,3 +1,4 @@
+import { api } from '@pletyvo/api-client/api'
 import type { AccountRecordJson, ChatKeyEnvelopeJson } from '@pletyvo/e2ee'
 import type {
   Blocked,
@@ -14,7 +15,6 @@ import type {
   TrustMarkJson,
   UnreadMessages,
 } from '@pletyvo/types'
-import { api } from '../api'
 import { pageOf } from '../usePaged'
 
 /*

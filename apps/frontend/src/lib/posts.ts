@@ -1,6 +1,6 @@
+import { api, ApiError } from '@pletyvo/api-client/api'
+import { uploadImage } from '@pletyvo/api-client/media'
 import type { Likes, PendingPost, Post, PostAs, PostVisibility, ShareDraft } from '@pletyvo/types'
-import { api, ApiError } from './api'
-import { uploadImage } from './media'
 import { pendingPostAdded } from './pendingPosts'
 
 /*

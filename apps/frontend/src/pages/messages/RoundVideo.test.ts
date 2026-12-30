@@ -1,3 +1,4 @@
+import { clearSession } from '@pletyvo/api-client/session'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -5,7 +6,6 @@ import '../../i18n'
 import { attachmentBlob } from '../../lib/messages/attachmentCache'
 import { setCorner, speaker } from '../../lib/messages/playback'
 import { isPlayed } from '../../lib/messages/played'
-import { clearSession } from '../../lib/session'
 import { RoundVideo } from './RoundVideo'
 
 vi.mock('../../lib/messages/attachmentCache', () => ({ attachmentBlob: vi.fn() }))

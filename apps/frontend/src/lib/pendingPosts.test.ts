@@ -1,13 +1,13 @@
+import { api } from '@pletyvo/api-client/api'
+import { clearSession } from '@pletyvo/api-client/session'
 import type { PendingPost } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api } from './api'
 import { cancelPendingPost, pendingPostAdded, refreshPendingPosts, usePendingPosts } from './pendingPosts'
-import { clearSession } from './session'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-vi.mock('./api', () => ({ api: vi.fn() }))
+vi.mock('@pletyvo/api-client/api', () => ({ api: vi.fn() }))
 
 const post = (id: string, wall: string) => ({ id, wall }) as PendingPost
 

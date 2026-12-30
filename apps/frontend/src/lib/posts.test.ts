@@ -1,8 +1,8 @@
+import { ApiError, api } from '@pletyvo/api-client/api'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api } from './api'
 import { sendDraft, setLiked } from './posts'
 
-vi.mock('./api', async (importOriginal) => ({ ...(await importOriginal<typeof import('./api')>()), api: vi.fn() }))
+vi.mock('@pletyvo/api-client/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@pletyvo/api-client/api')>()), api: vi.fn() }))
 
 describe('setLiked', () => {
   afterEach(() => vi.mocked(api).mockReset())

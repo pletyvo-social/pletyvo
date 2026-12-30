@@ -1,11 +1,11 @@
+import { api } from '@pletyvo/api-client/api'
+import { platform } from '@pletyvo/api-client/platform'
+import { sessionGeneration } from '@pletyvo/api-client/session'
 import type { FriendLookup, Friendship, FriendSummary, FriendView } from '@pletyvo/types'
 import { useEffect, useRef } from 'react'
-import { api } from './api'
-import { platform } from './platform'
 import { sharedRead } from './query/sharedRead'
 import { useListAt } from './query/useList'
 import { moment } from './query/useRead'
-import { sessionGeneration } from './session'
 
 /*
  * Friends: `/api/v1/friends` (apps/backend/src/friends). A person is named

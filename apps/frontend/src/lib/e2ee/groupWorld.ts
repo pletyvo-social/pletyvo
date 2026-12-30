@@ -1,3 +1,4 @@
+import { ApiError } from '@pletyvo/api-client/api'
 import type { AccountRecordJson, GroupInviteJson } from '@pletyvo/e2ee'
 import type {
   ActorSummary,
@@ -10,7 +11,6 @@ import type {
   MessageReactionView,
   TrustMarkJson,
 } from '@pletyvo/types'
-import { ApiError } from '../api'
 import { Device, type DeviceServer, newAccount } from './device'
 import { GroupDevice, type GroupServer } from './groupDevice'
 

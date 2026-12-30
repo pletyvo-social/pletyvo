@@ -1,6 +1,6 @@
+import { api, errorText } from '@pletyvo/api-client/api'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { api, errorText } from './api'
 import {
   applicationServerKey,
   currentSubscription,
@@ -13,7 +13,7 @@ import {
   shouldPrompt,
 } from './push'
 
-vi.mock('./api', async (importOriginal) => ({ ...(await importOriginal<typeof import('./api')>()), api: vi.fn() }))
+vi.mock('@pletyvo/api-client/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('@pletyvo/api-client/api')>()), api: vi.fn() }))
 
 const DAY = 24 * 60 * 60 * 1000
 const NOW = Date.UTC(2026, 11, 12)

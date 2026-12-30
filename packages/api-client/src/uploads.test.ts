@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { device } from '../test/device'
-import { tokenFor } from '../test/session'
+import { device } from './test/device'
+import { tokenFor } from './test/session'
 import { upload } from './api'
 import { clearSession, signedIn } from './session'
 import { uploadToStorage } from './uploads'

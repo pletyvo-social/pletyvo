@@ -1,12 +1,12 @@
+import { ApiError } from '@pletyvo/api-client/api'
+import { platform, whenPlatform } from '@pletyvo/api-client/platform'
+import { onSignedOut } from '@pletyvo/api-client/session'
 import { accountRecordFromJson, fromBase64Url, openRoot, parseRecoveryKey } from '@pletyvo/e2ee'
 import type { OwnAccount } from '@pletyvo/types'
 import { useEffect } from 'react'
 import { createStore, useStore } from 'zustand'
-import { ApiError } from '../api'
 import { ownAccount, putAccount, putRecovery } from '../messages/api'
 import { messagePlatform } from '../messages/platform'
-import { platform, whenPlatform } from '../platform'
-import { onSignedOut } from '../session'
 import { Device, newAccount, sealUnderNewRecoveryKey, secretsFor } from './device'
 
 /*

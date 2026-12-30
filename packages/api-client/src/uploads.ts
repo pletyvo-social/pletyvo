@@ -1,12 +1,12 @@
-import i18n from '../i18n'
+import i18n from 'i18next'
 import { api, ApiError } from './api'
 import { platform } from './platform'
 
 /*
  * Photos and videos of new posts go straight to the server's storage (S3,
  * or the server itself when it keeps files on its own disk), through a link
- * asked for each file; the post then names them (lib/pendingPosts.ts).
- * Other pictures go through `POST /media` (lib/media.ts).
+ * asked for each file; the post then names them. Other pictures go through
+ * `POST /media` (media.ts).
  */
 
 export const VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm']

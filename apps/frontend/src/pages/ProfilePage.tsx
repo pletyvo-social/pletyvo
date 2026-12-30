@@ -1,3 +1,4 @@
+import { ApiError, errorText } from "@pletyvo/api-client/api";
 import type { AlbumList, Friendship, Post, ProfileSection, ProfileView } from '@pletyvo/types'
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -16,7 +17,6 @@ import { PendingPosts } from "../components/PendingPosts";
 import { PostStream } from "../components/PostStream";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { albumPath, photosPath } from "../lib/albums"
-import { ApiError, errorText } from "../lib/api";
 import { friendsCountAfter } from "../lib/friends";
 import { ACCENT_TOKEN, initialOf, useMyProfile } from "../lib/myProfile"
 import { publishPost } from "../lib/posts"

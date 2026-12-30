@@ -1,7 +1,7 @@
+import { ApiError, errorText } from '@pletyvo/api-client/api'
 import type { PendingPost } from '@pletyvo/types'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ApiError, errorText } from '../lib/api'
 import { cancelPendingPost, refreshPendingPosts, usePendingPosts } from '../lib/pendingPosts'
 import { actorName } from '../lib/views'
 import { ActorAvatar } from './ActorAvatar'

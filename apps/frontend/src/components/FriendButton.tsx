@@ -1,7 +1,7 @@
+import { errorText } from '@pletyvo/api-client/api'
 import type { Friendship } from '@pletyvo/types'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { errorText } from '../lib/api'
 import { acceptFriend, askFriend, dropFriendRequest, refreshFriendSummary, unfriend } from '../lib/friends'
 import { Button } from './Button'
 import { buttonClassName } from './buttonClassName'

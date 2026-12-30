@@ -1,9 +1,9 @@
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { askedServer, type AskedServer } from '../../test/askedServer'
-import { tokenFor } from '../../test/session'
-import { clearSession, signedIn } from '../session'
 import { scoped, sessionClient } from './client'
 import { type Shared, sharedRead } from './sharedRead'
 

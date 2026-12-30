@@ -1,4 +1,4 @@
-import { api } from './api'
+import { api } from '@pletyvo/api-client/api'
 import { type Loaded, useRead } from './query/useRead'
 
 export type { Loaded }

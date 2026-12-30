@@ -7,8 +7,8 @@ import { usePaged, type Paged } from './usePaged'
 type Item = { id: string; liked?: boolean }
 
 let server: AskedServer
-vi.mock('./api', async (original) => ({
-  ...(await original<typeof import('./api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: (path: string, options?: object) => server.api(path, options),
 }))
 

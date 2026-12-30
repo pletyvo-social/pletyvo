@@ -1,9 +1,9 @@
+import { platform } from '@pletyvo/api-client/platform'
+import { openStream, type SseEvent } from '@pletyvo/api-client/stream'
 import { useEffect } from 'react'
 import { emitMessageEvent, parseMessageEvent } from './messages/events'
 import { refreshUnreadMessages } from './messages/unread'
 import { dismissedElsewhere, notificationsChanged, readElsewhere, refreshCount } from './notifications'
-import { platform } from './platform'
-import { openStream, type SseEvent } from './stream'
 
 /*
  * Live notifications: what the server's stream says goes to the bell, the

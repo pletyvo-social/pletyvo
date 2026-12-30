@@ -1,14 +1,14 @@
+import { clearSession } from '@pletyvo/api-client/session'
 import type { FriendSummary } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { askedServer, type AskedServer } from '../test/askedServer'
 import { refreshFriendSummary, useFriendSummary } from './friends'
-import { clearSession } from './session'
 
 let server: AskedServer
-vi.mock('./api', async (original) => ({
-  ...(await original<typeof import('./api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: (path: string, options?: object) => server.api(path, options),
 }))
 

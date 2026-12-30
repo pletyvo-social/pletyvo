@@ -1,3 +1,4 @@
+import { ApiError } from '@pletyvo/api-client/api'
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router'
@@ -25,7 +26,6 @@ import {
   type MyProfile,
   type PictureFiles,
 } from '../lib/myProfile'
-import { ApiError } from '../lib/api'
 import { PICTURE_ACCEPT } from '../lib/heic'
 import { useHeicPick } from '../lib/useHeicPick'
 import { avatarColorOf, serverOf } from '../lib/views'

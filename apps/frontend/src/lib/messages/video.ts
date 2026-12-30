@@ -1,5 +1,5 @@
+import { typeOfFile } from '@pletyvo/api-client/uploads'
 import { MAX_FILE_BYTES } from '@pletyvo/e2ee'
-import { typeOfFile } from '../uploads'
 import type { VideoInfo } from './files'
 import { messagePlatform } from './platform'
 

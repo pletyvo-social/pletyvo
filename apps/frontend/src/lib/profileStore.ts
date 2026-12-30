@@ -1,7 +1,7 @@
+import { api } from '@pletyvo/api-client/api'
+import { uploadImage as upload } from '@pletyvo/api-client/media'
 import type { ProfileView, ProfileVisibility, WallPolicy } from '@pletyvo/types'
 import { useCallback, useMemo } from 'react'
-import { api } from './api'
-import { uploadImage as upload } from './media'
 import type { MyProfile, MyProfileStore, PictureFiles } from './myProfile'
 import { useRead } from './query/useRead'
 

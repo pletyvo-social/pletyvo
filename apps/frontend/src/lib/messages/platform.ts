@@ -2,9 +2,10 @@ import type { AttachmentRef } from '@pletyvo/e2ee'
 import type { ReadyVideo, VideoFacts } from './video'
 
 /*
- * What encrypted messages need of the device beyond ../platform.ts: a
- * place for their keys, and a way to read and change their files, which the
- * server never sees. Each app hands in its own as it starts.
+ * What encrypted messages need of the device beyond the platform of
+ * `@pletyvo/api-client`: a place for their keys, and a way to read and
+ * change their files, which the server never sees. Each app hands in its
+ * own as it starts.
  */
 
 /** What this device holds of one account's encrypted messages. */

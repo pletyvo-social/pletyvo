@@ -1,4 +1,4 @@
-import { api } from './api'
+import { api } from '@pletyvo/api-client/api'
 import { rulesChanged } from './instance'
 
 /** The server's limits: this many rules, each this many characters. */

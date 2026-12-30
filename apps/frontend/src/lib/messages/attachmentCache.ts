@@ -1,6 +1,6 @@
+import { onSignedOut } from '@pletyvo/api-client/session'
 import type { AttachmentRef } from '@pletyvo/e2ee'
 import type { MessageAttachment } from '@pletyvo/types'
-import { onSignedOut } from '../session'
 import { downloadAttachment } from './browserFiles'
 import { shownType } from './files'
 

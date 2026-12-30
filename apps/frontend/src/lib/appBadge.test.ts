@@ -1,6 +1,6 @@
+import { clearSession } from '@pletyvo/api-client/session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { showAppBadge } from './appBadge'
-import { clearSession } from './session'
 
 function badgeApi(answer = () => Promise.resolve()) {
   const setAppBadge = vi.fn(answer)

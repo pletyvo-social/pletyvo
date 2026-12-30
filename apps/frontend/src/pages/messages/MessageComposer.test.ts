@@ -1,3 +1,4 @@
+import { clearSession } from '@pletyvo/api-client/session'
 import { MAX_ATTACHMENTS, MAX_FILE_BYTES } from '@pletyvo/e2ee'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -5,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../../i18n'
 import { readHeic } from '../../lib/heic'
 import { readVideo, type VideoFacts } from '../../lib/messages/video'
-import { clearSession } from '../../lib/session'
 import { heic, jpeg } from '../../test/pictures'
 import { MessageComposer } from './MessageComposer'
 

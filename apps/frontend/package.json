@@ -15,6 +15,7 @@
     "@fontsource-variable/inter": "^5.3.2",
     "@fontsource/comfortaa": "^5.3.1",
     "@hcaptcha/react-hcaptcha": "^2.2.0",
+    "@pletyvo/api-client": "workspace:*",
     "@pletyvo/e2ee": "workspace:*",
     "@pletyvo/i18n": "workspace:*",
     "@pletyvo/types": "workspace:*",

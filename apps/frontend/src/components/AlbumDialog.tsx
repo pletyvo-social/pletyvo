@@ -1,7 +1,7 @@
+import { errorText } from '@pletyvo/api-client/api'
 import type { AlbumView } from '@pletyvo/types'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { errorText } from '../lib/api'
 import { ALBUM_LIMITS, createAlbum, deleteAlbum, updateAlbum } from '../lib/albums'
 import { Button } from './Button'
 import { ConfirmDialog } from './ConfirmDialog'

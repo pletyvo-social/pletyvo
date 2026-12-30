@@ -1,6 +1,6 @@
+import { api, errorText } from '@pletyvo/api-client/api'
+import { sessionAccount, sessionGeneration } from '@pletyvo/api-client/session'
 import { useEffect, useState } from 'react'
-import { api, errorText } from '../lib/api'
-import { sessionAccount, sessionGeneration } from '../lib/session'
 import { useTheme } from './ThemeProvider'
 import { themeById, type Theme } from './themes'
 

@@ -1,5 +1,5 @@
+import { api } from '@pletyvo/api-client/api'
 import type { Comment, Page } from '@pletyvo/types'
-import { api } from './api'
 import { type DraftPicture, sendDraft, uploadOnce } from './posts'
 
 /*

@@ -1,6 +1,6 @@
+import { platform, whenPlatform } from '@pletyvo/api-client/platform'
+import { onSignedOut, sessionAccount } from '@pletyvo/api-client/session'
 import { createStore, useStore } from 'zustand'
-import { platform, whenPlatform } from '../platform'
-import { onSignedOut, sessionAccount } from '../session'
 
 /*
  * Which round videos the person has played with sound: the others have a

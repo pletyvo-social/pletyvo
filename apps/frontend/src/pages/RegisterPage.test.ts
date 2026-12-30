@@ -1,10 +1,10 @@
+import { clearSession } from '@pletyvo/api-client/session'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { InstanceContext, type InstanceInfo } from '../lib/instance'
-import { clearSession } from '../lib/session'
 import { RegisterPage } from './RegisterPage'
 
 // React's act() outside a test renderer.

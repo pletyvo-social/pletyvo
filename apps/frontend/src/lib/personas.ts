@@ -1,6 +1,6 @@
+import { api } from '@pletyvo/api-client/api'
+import { platform } from '@pletyvo/api-client/platform'
 import type { ActorSummary, GroupView, OwnerVisibleTo, Persona, PersonaDraft } from '@pletyvo/types'
-import { api } from './api'
-import { platform } from './platform'
 import { useRead } from './query/useRead'
 
 /*

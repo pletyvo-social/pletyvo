@@ -1,9 +1,9 @@
+import { api } from '@pletyvo/api-client/api'
+import { onSignedOut } from '@pletyvo/api-client/session'
 import type { Friendship, MutableType, NotificationSettings, NotificationType, NotificationView, Page } from '@pletyvo/types'
 import { useMemo } from 'react'
 import { createStore, useStore } from 'zustand'
-import { api } from './api'
 import { type Shared, sharedRead } from './query/sharedRead'
-import { onSignedOut } from './session'
 import { actorName, actorPath, serverOf } from './views'
 
 /*

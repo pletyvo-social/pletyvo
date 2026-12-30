@@ -1,3 +1,4 @@
+import { clearSession } from '@pletyvo/api-client/session'
 import type { NotificationView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -6,13 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { notificationsChanged } from '../lib/notifications'
-import { clearSession } from '../lib/session'
 import { askedServer, type AskedServer } from '../test/askedServer'
 import { NotificationsPage } from './NotificationsPage'
 
 let server: AskedServer
-vi.mock('../lib/api', async (original) => ({
-  ...(await original<typeof import('../lib/api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   // How many are unread is the bell's own question: it stays open here.
   api: (path: string, options?: object) => (path === '/notifications/unread-count' ? new Promise(() => {}) : server.api(path, options)),
 }))

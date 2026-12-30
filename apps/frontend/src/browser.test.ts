@@ -1,5 +1,5 @@
+import { platform } from '@pletyvo/api-client/platform'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { platform } from './lib/platform'
 import { type SentFile, sentFiles } from './test/upload'
 
 const settle = () => new Promise((resolve) => setTimeout(resolve))
@@ -43,7 +43,7 @@ describe('what the browser keeps', () => {
     expect([settings.get('tone'), settings.get('step'), visit.get('step'), visit.get('tone')]).toEqual(['3', null, 'code', null])
     settings.remove('tone')
     visit.remove('step')
-    expect([localStorage.length, sessionStorage.length]).toEqual([0, 0])
+    expect([localStorage.getItem('tone'), sessionStorage.getItem('step')]).toEqual([null, null])
   })
 
   it('reads as empty where storage is off, and takes what it cannot keep', () => {

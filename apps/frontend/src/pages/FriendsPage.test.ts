@@ -17,8 +17,8 @@ type Pending = { path: string; resolve: (body: unknown) => void; reject: (error:
 /** Requests the page made, answered when a test says so. */
 const pending: Pending[] = []
 
-vi.mock('../lib/api', async (original) => ({
-  ...(await original<typeof import('../lib/api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: vi.fn((path: string) =>
     // The counts are an extra the list doesn't wait for: they never come.
     path === '/friends/summary'

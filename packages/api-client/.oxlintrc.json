@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "oxc"],
+  "rules": {
+    // A phone has none of these: what the app needs of them, its platform hands in (src/platform.ts).
+    "no-restricted-globals": [
+      "error",
+      "window",
+      "document",
+      "navigator",
+      "location",
+      "localStorage",
+      "sessionStorage",
+      "indexedDB",
+      "BroadcastChannel",
+      "XMLHttpRequest"
+    ]
+  }
+}

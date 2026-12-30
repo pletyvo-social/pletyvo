@@ -1,3 +1,4 @@
+import { clearSession } from '@pletyvo/api-client/session'
 import type { GroupView } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -6,11 +7,10 @@ import { askedServer, type AskedServer } from '../test/askedServer'
 import { type LoadedGroupIdentities, useGroupIdentities } from './groupIdentities'
 import { MyProfileContext, type MyProfileStore } from './myProfile'
 import { rememberIdentity } from './personas'
-import { clearSession } from './session'
 
 let server: AskedServer
-vi.mock('./api', async (original) => ({
-  ...(await original<typeof import('./api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: (path: string, options?: object) => server.api(path, options),
 }))
 

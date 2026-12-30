@@ -1,10 +1,10 @@
+import { clearSession } from '@pletyvo/api-client/session'
 import type { OwnAccount } from '@pletyvo/types'
 import 'fake-indexeddb/auto'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { messagePlatform } from '../messages/platform'
-import { clearSession } from '../session'
 
 const ACTOR = 'https://a.example/users/olena'
 
@@ -22,7 +22,7 @@ const race = () => {
 }
 /** The server's answer when another device was first: of the `ApiError` the code under test has (modules are reset per test). */
 const conflict = async () => {
-  const { ApiError } = await import('../api')
+  const { ApiError } = await import('@pletyvo/api-client/api')
   return new ApiError(409, 'E2EE_KEY_VERSION_CONFLICT', 'Your encryption keys were changed on another device.')
 }
 
@@ -219,7 +219,7 @@ describe('e2ee account', () => {
       run = step === 'startOver' ? () => account.startOver() : () => account.changeRecoveryKey()
     }
     // The session module the code under test has (modules are reset per test).
-    const { clearSession: signOut } = await import('../session')
+    const { clearSession: signOut } = await import('@pletyvo/api-client/session')
 
     const running = run()
     signOut('signedOut')
@@ -255,7 +255,7 @@ describe('e2ee account', () => {
     const { useE2ee, useE2eeNow } = await pageLoad()
     const { ownAccount } = await import('../messages/api')
     vi.mocked(ownAccount).mockClear()
-    const { clearSession: signOut } = await import('../session')
+    const { clearSession: signOut } = await import('@pletyvo/api-client/session')
     let shown: string[] = []
     const Menu = () => {
       shown[0] = useE2eeNow().status

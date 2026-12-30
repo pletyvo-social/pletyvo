@@ -1,5 +1,5 @@
 import type { AccessToken, AccountBlock, FieldIssue, PendingSignupAnswer } from '@pletyvo/types'
-import i18n from '../i18n'
+import i18n from 'i18next'
 import { received, type PendingSignup } from './pendingSignup'
 import { platform } from './platform'
 import { accessToken, clearSession, refreshed, sessionGeneration, signedIn, switchedAccount } from './session'

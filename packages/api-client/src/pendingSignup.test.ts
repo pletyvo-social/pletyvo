@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { device } from '../test/device'
+import { device } from './test/device'
 import {
   clearPendingSignup,
   digitsOnly,

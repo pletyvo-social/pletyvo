@@ -1,5 +1,5 @@
+import { api } from '@pletyvo/api-client/api'
 import type { ReactionCount, Reactions, ReactorPage } from '@pletyvo/types'
-import { api } from './api'
 
 /**
  * The reactions once the viewer's is `emoji` (null: taken back): one more

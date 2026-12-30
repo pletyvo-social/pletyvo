@@ -1,7 +1,7 @@
+import { errorText } from '@pletyvo/api-client/api'
 import type { Post } from '@pletyvo/types'
 import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
-import { errorText } from '../lib/api'
 import { deletePost } from '../lib/posts'
 import type { PostStream as Stream } from '../lib/usePosts'
 import { Button } from './Button'

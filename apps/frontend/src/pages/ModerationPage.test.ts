@@ -1,3 +1,5 @@
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
 import type { ActorSummary, ModeratedUser } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -5,8 +7,6 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { MyProfileContext, type MyProfile, type MyProfileStore } from '../lib/myProfile'
-import { clearSession, signedIn } from '../lib/session'
-import { tokenFor } from '../test/session'
 import { ModerationPage } from './ModerationPage'
 
 // React's act() outside a test renderer.

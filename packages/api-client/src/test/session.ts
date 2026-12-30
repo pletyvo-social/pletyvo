@@ -1,10 +1,10 @@
 import { vi } from 'vitest'
-import { refreshSession } from '../lib/api'
-import { signedIn } from '../lib/session'
+import { refreshSession } from '../api'
+import { signedIn } from '../session'
 
 /*
- * Test support for the account a tab is for (`lib/session.ts`). Only
- * `*.test.ts` files import it; the app never does.
+ * Test support for the account a tab is for (../session.ts). Only
+ * `*.test.ts` files import it; the apps never do.
  */
 
 /** An access token as the server signs it, for the account `sub`: base64url parts, no padding. */

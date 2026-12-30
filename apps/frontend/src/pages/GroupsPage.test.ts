@@ -1,16 +1,16 @@
+import { api, ApiError } from '@pletyvo/api-client/api'
 import type { GroupSummary, Membership } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { api, ApiError } from '../lib/api'
 import { joinGroup, leaveGroup } from '../lib/groups'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { GroupsPage } from './GroupsPage'
 
-vi.mock('../lib/api', async (original) => ({
-  ...(await original<typeof import('../lib/api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: vi.fn(),
 }))
 vi.mock('../lib/groups', async (original) => ({

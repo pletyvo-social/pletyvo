@@ -1,5 +1,5 @@
+import { api } from '@pletyvo/api-client/api'
 import type { BlockInput, ModeratedUser, ModeratedUserPage, ModerationFilter } from '@pletyvo/types'
-import { api } from './api'
 
 /** What the person reads at sign-in: at most this many characters (the server's limit). */
 export const BLOCK_REASON_MAX = 500

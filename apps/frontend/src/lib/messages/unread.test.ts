@@ -1,5 +1,5 @@
+import { clearSession } from '@pletyvo/api-client/session'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearSession } from '../session'
 import { unreadMessages } from './api'
 import { emitMessageEvent } from './events'
 import { refreshUnreadMessages, unreadNow } from './unread'

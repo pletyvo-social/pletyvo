@@ -1,7 +1,7 @@
+import { errorText } from '@pletyvo/api-client/api'
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
-import { errorText } from '../lib/api'
 import { useMyProfile } from '../lib/myProfile'
 import { badgeText, loadRecent, readAllNotifications, useNotifications } from '../lib/notifications'
 import { Button } from './Button'

@@ -1,12 +1,14 @@
+import { setPlatform } from '@pletyvo/api-client/platform'
 import { browser } from '../browser'
+import '../i18n'
 import { rootStore } from '../lib/e2ee/rootStore'
 import { setMessagePlatform } from '../lib/messages/platform'
-import { setPlatform } from '../lib/platform'
 
 /*
- * What ../platform.ts hands in, for tests: runs before each file of them
- * (vitest.config.ts). What reads files is loaded only once it is used, so
- * that a test can still mock it, and what it is made of.
+ * What main.tsx does first, for tests: the app's texts, and what
+ * ../platform.ts hands in. Runs before each file of them (vitest.config.ts).
+ * What reads files is loaded only once it is used, so that a test can still
+ * mock it, and what it is made of.
  */
 
 const files = () => import('../lib/messages/browserFiles')

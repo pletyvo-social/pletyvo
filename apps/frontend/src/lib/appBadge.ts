@@ -1,4 +1,4 @@
-import { onSignedOut } from './session'
+import { onSignedOut } from '@pletyvo/api-client/session'
 
 /**
  * The number on the installed app's icon, where the platform has one: none

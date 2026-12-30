@@ -1,6 +1,6 @@
+import { platform } from '@pletyvo/api-client/platform'
+import { onSignedOut, sessionGeneration } from '@pletyvo/api-client/session'
 import { QueryClient } from '@tanstack/react-query'
-import { platform } from '../platform'
-import { onSignedOut, sessionGeneration } from '../session'
 
 /*
  * Where the app keeps what it read from the server (TanStack Query). Each

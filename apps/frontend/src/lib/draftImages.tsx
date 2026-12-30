@@ -1,13 +1,13 @@
+import { errorText } from '@pletyvo/api-client/api'
+import { typeOfFile, uploadToStorage, VIDEO_TYPES } from '@pletyvo/api-client/uploads'
 import type { VideoLimits } from '@pletyvo/types'
 import { type ClipboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { errorText } from './api'
 import { isHeic, PICTURE_ACCEPT, readHeic } from './heic'
 import { loadInstance } from './instance'
 import { IMAGE_TYPES, LIMITS } from './myProfile'
 import { POST_LIMITS } from './posts'
 import { formatDuration } from './time'
-import { typeOfFile, uploadToStorage, VIDEO_TYPES } from './uploads'
 
 /** Where the upload of a post's photo or video stands: `path` once it is done. */
 export type DraftUpload = { part: number; path?: string; error?: string }

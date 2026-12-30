@@ -1,7 +1,7 @@
+import { errorText } from '@pletyvo/api-client/api'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import icon from '../assets/brand/icon.svg'
-import { errorText } from '../lib/api'
 import { useInstallOffer } from '../lib/installPrompt'
 import { loadInstance } from '../lib/instance'
 import { enablePush, isIosTab, laterAnswer, pushSupported, saveAnswer, savedAnswer, shouldPrompt } from '../lib/push'

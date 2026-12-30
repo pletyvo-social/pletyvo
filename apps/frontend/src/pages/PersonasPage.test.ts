@@ -1,18 +1,18 @@
+import { api } from '@pletyvo/api-client/api'
 import type { Persona } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { api } from '../lib/api'
 import { MyProfileContext, type MyProfileStore } from '../lib/myProfile'
 import { PersonasPage } from './PersonasPage'
 
-vi.mock('../lib/api', async (original) => ({
-  ...(await original<typeof import('../lib/api')>()),
+vi.mock('@pletyvo/api-client/api', async (original) => ({
+  ...(await original<typeof import('@pletyvo/api-client/api')>()),
   api: vi.fn(),
 }))
-vi.mock('../lib/media', () => ({ uploadImage: vi.fn() }))
+vi.mock('@pletyvo/api-client/media', () => ({ uploadImage: vi.fn() }))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

@@ -1,3 +1,4 @@
+import { ApiError } from '@pletyvo/api-client/api'
 import {
   type AccountRecord,
   accountRecordFromJson,
@@ -53,7 +54,6 @@ import type {
   KeyRecordView,
   TrustMarkJson,
 } from '@pletyvo/types'
-import { ApiError } from '../api'
 import * as http from '../messages/groupApi'
 import type { KeyVersionOf } from '../messages/groupApi'
 import { type Device, KeysChangedError, OwnKeysReplacedError, type Readout, type ShownReaction } from './device'

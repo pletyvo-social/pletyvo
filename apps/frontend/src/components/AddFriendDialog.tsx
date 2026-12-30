@@ -1,7 +1,7 @@
+import { ApiError, errorText } from '@pletyvo/api-client/api'
 import type { FriendLookup, FriendView } from '@pletyvo/types'
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ApiError, errorText } from '../lib/api'
 import { acceptFriend, askFriend, FRIEND_MESSAGE_MAX, lookupFriend, refreshFriendSummary } from '../lib/friends'
 import { actorName, serverOf } from '../lib/views'
 import { ActorAvatar } from './ActorAvatar'

@@ -1,5 +1,5 @@
+import { platform } from '@pletyvo/api-client/platform'
 import type { Pack } from '@pletyvo/types'
-import { platform } from './platform'
 
 export type StickerRef = { id: string; caption: string }
 export function recentStickers(packs: Pack[], ids: string[]) {

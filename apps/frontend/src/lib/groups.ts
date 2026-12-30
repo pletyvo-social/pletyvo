@@ -1,5 +1,5 @@
+import { api } from '@pletyvo/api-client/api'
 import type { GroupChange, GroupRole, GroupView, JoinPolicy, Membership, MemberView, NewGroup, PostPolicy } from '@pletyvo/types'
-import { api } from './api'
 
 /*
  * Creating a group, as the backend takes it (apps/backend/src/groups:

@@ -1,5 +1,5 @@
+import { api } from '@pletyvo/api-client/api'
 import type { Page, Post } from '@pletyvo/types'
-import { api } from './api'
 import { type ListCopy, useListAt } from './query/useList'
 
 const PAGE_SIZE = 20

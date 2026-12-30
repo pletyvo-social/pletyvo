@@ -1,7 +1,7 @@
+import { ApiError } from '@pletyvo/api-client/api'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError } from '../api'
 import type { GroupDevice } from '../e2ee/groupDevice'
 import { GroupWorld, summaryOf, uriOf } from '../e2ee/groupWorld'
 import { setShownConversation, useThread } from './chatThread'

@@ -1,5 +1,5 @@
+import { onSignedOut } from '@pletyvo/api-client/session'
 import { createStore, useStore } from 'zustand'
-import { onSignedOut } from '../session'
 import { keepUnsaved } from '../unsaved'
 import type { PickProblem } from './files'
 

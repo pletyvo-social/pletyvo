@@ -1,10 +1,10 @@
+import { ApiError } from '@pletyvo/api-client/api'
 import type { Post } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import { ApiError } from '../lib/api'
 import { deletePost, getPost } from '../lib/posts'
 import { PostPage } from './PostPage'
 

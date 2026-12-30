@@ -1,7 +1,7 @@
+import { ApiError, errorText } from '@pletyvo/api-client/api'
 import { E2eeError } from '@pletyvo/e2ee'
 import type { ConversationState } from '@pletyvo/types'
 import i18n from '../../i18n'
-import { ApiError, errorText } from '../../lib/api'
 import { ForgedRecordError, KeysChangedError, OwnKeysReplacedError } from '../../lib/e2ee/device'
 import { ForgedRosterError, MembershipChangedError, NoGroupNameError } from '../../lib/e2ee/groupDevice'
 import { VideoError } from '../../lib/messages/video'

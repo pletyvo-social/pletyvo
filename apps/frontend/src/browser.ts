@@ -1,6 +1,6 @@
-import { aloneHere, type KeyValue, type Platform, type UploadRequest } from './lib/platform'
+import { aloneHere, type KeyValue, type Platform, type UploadRequest } from '@pletyvo/api-client/platform'
 
-/* The browser, as the shared code uses it (lib/platform.ts). */
+/* The browser, as the shared code uses it (@pletyvo/api-client/platform). */
 
 /** `storage` is asked for each time: reading `localStorage` throws where cookies are off. */
 const kept = (storage: () => Storage): KeyValue => ({

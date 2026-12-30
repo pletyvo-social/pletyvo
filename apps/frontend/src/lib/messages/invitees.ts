@@ -1,6 +1,6 @@
+import { api } from '@pletyvo/api-client/api'
 import type { ActorSummary, FriendView, Page, PersonResult } from '@pletyvo/types'
 import { useState } from 'react'
-import { api } from '../api'
 import { useRead } from '../query/useRead'
 import { searchPaths } from '../search'
 import { useSettled } from '../useSettled'

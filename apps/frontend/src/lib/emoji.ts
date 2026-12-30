@@ -1,5 +1,5 @@
+import { platform } from '@pletyvo/api-client/platform'
 import { isReactionEmoji } from '@pletyvo/e2ee'
-import { platform } from './platform'
 
 /** The reactions offered first, in this order, before the whole list. */
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const

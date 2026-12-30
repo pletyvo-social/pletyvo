@@ -1,7 +1,7 @@
+import { clearSession } from '@pletyvo/api-client/session'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it } from 'vitest'
-import { clearSession } from '../session'
 import { somethingUnsaved } from '../unsaved'
 import { changeDraft, draftOf, useDraft } from './drafts'
 

@@ -1,7 +1,7 @@
+import { ApiError } from '@pletyvo/api-client/api'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
-import { ApiError } from '../lib/api'
 import { openConversation } from '../lib/messages/api'
 import { isNotFederated, messagingErrorText } from '../pages/messages/errors'
 import { Button } from './Button'

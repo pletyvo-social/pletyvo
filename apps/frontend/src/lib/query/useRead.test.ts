@@ -1,10 +1,10 @@
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
 import { onlineManager } from '@tanstack/react-query'
 import { act, createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { askedServer, type AskedServer } from '../../test/askedServer'
-import { tokenFor } from '../../test/session'
-import { clearSession, signedIn } from '../session'
 import { sessionClient } from './client'
 import { moment, type Read, useRead } from './useRead'
 

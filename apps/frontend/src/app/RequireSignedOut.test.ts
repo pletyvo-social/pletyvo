@@ -1,9 +1,9 @@
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { clearSession, signedIn } from '../lib/session'
-import { tokenFor } from '../test/session'
 import { RequireSignedOut } from './RequireSignedOut'
 
 // React's act() outside a test renderer.

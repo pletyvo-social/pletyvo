@@ -1,7 +1,7 @@
+import { clearSession, signedIn } from '@pletyvo/api-client/session'
+import { tokenFor } from '@pletyvo/api-client/test/session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { tokenFor } from '../test/session'
 import { approveMember, cleanSlug, inviteMember, isValidTopic, normalizeTopic, SLUG_PATTERN, suggestSlug } from './groups'
-import { clearSession, signedIn } from './session'
 
 describe('suggestSlug', () => {
   it('writes a Ukrainian name in Latin letters', () => {

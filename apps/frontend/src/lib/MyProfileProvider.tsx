@@ -1,6 +1,6 @@
+import { errorText } from '@pletyvo/api-client/api'
 import type { ReactNode } from 'react'
 import { LoadState } from '../components/LoadState'
-import { errorText } from './api'
 import { MyProfileContext } from './myProfile'
 import { useProfileStore } from './profileStore'
 

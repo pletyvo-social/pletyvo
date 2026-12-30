@@ -1,3 +1,4 @@
+import { ApiError } from '@pletyvo/api-client/api'
 import {
   type AccountKeys,
   type AccountRecord,
@@ -37,7 +38,6 @@ import {
   verifyAccountRecord,
 } from '@pletyvo/e2ee'
 import type { Conversation, MessageReactionList, MessageRow, TrustMarkJson } from '@pletyvo/types'
-import { ApiError } from '../api'
 import * as http from '../messages/api'
 import { retentionMinutes } from '../messages/retention'
 

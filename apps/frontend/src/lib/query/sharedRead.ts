@@ -1,6 +1,6 @@
+import { onSignedOut } from '@pletyvo/api-client/session'
 import { replaceEqualDeep } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
-import { onSignedOut } from '../session'
 import { scoped, sessionClient } from './client'
 import type { Loaded } from './useRead'
 

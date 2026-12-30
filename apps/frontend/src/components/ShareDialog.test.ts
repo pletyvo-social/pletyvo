@@ -1,9 +1,9 @@
+import { ApiError } from '@pletyvo/api-client/api'
 import type { Post } from '@pletyvo/types'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../i18n'
-import { ApiError } from '../lib/api'
 import { sharePost } from '../lib/posts'
 import { ShareDialog } from './ShareDialog'
 

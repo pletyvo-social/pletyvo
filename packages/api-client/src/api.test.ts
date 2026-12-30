@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { device } from '../test/device'
-import { tokenFor } from '../test/session'
+import { device } from './test/device'
+import { tokenFor } from './test/session'
 import { api, refreshSession, register, signIn } from './api'
 import { setPlatform } from './platform'
 import { accessToken, clearSession, onSignedOut, signedIn, switchedAccount } from './session'

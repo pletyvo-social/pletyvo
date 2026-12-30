@@ -1,3 +1,4 @@
+import { errorText } from '@pletyvo/api-client/api'
 import type { FriendSummary, FriendView } from '@pletyvo/types'
 import { type KeyboardEvent, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,7 +12,6 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { Menu } from '../components/Menu'
-import { errorText } from '../lib/api'
 import {
   acceptFriend,
   dropFriendRequest,

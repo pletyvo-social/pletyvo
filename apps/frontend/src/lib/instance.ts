@@ -1,6 +1,6 @@
+import { api } from '@pletyvo/api-client/api'
 import type { InstanceResponse, VideoLimits } from '@pletyvo/types'
 import { createContext, useContext, useEffect, useState } from 'react'
-import { api } from './api'
 import { publicClient, scoped } from './query/client'
 
 /** What this server says about itself before sign-in. */

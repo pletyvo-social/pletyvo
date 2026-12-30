@@ -1,6 +1,6 @@
+import { ApiError } from '@pletyvo/api-client/api'
 import type { AccountRecord } from '@pletyvo/e2ee'
 import type { Conversation, MessageRow } from '@pletyvo/types'
-import { ApiError } from '../api'
 import { ownKeysReplaced } from '../e2ee/account'
 import {
   type ChatKeys,
