@@ -95,6 +95,21 @@ describe('useRead', () => {
     expect([now('first'), now('second')]).toEqual(['two', 'two'])
   })
 
+  it('has the same edit() while it shows the same reading, for what is remembered with it', async () => {
+    open({ page: '/a' })
+    await server.answer('/a', 'one')
+    const { edit } = places.page
+    act(() => edit((value) => `${value}!`))
+    expect(places.page.edit).toBe(edit)
+    act(() => places.page.restart())
+    // From before it started over: there is nothing of that left to change.
+    act(() => edit(() => 'old'))
+    expect(now()).toBe('loading')
+    await server.answer('/a', 'two')
+    act(() => places.page.edit((value) => `${value}!`))
+    expect(now()).toBe('two!')
+  })
+
   it('changes nothing from a place that shows no copy yet', async () => {
     open({ first: '/a' })
     await server.answer('/a', 'one')
@@ -274,6 +289,22 @@ describe('useRead', () => {
     expect(now('other')).toBe('failed: lost')
     await act(async () => onlineManager.setOnline(true))
     expect(server.asked).toHaveLength(3)
+  })
+
+  it('gives the same `loaded` until it says something else, for the effects that depend on it', async () => {
+    open({ page: '/a' })
+    const { loaded: loading } = places.page
+    open({ page: '/a', aside: '/b' })
+    expect(places.page.loaded).toBe(loading)
+    await server.answer('/a', 'one')
+    const { loaded } = places.page
+    act(() => void places.page.refresh())
+    await server.fail('/a', lost)
+    open({ page: '/a' })
+    expect(places.page.loaded).toBe(loaded)
+    act(() => void places.page.refresh())
+    await server.answer('/a', 'one')
+    expect(places.page.loaded).toEqual({ status: 'ready', data: 'one' })
   })
 
   it('gives a new object for every answer, for the effects that depend on it', async () => {

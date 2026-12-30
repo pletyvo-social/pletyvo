@@ -12,7 +12,7 @@ export type Read<T> = {
   restart: () => void
   /** Reads again while the copy stays on screen, also when that fails. Never rejects. */
   refresh: () => Promise<void>
-  /** Changes the loaded copy, wherever it is shown; nothing while there is none here. */
+  /** Changes the loaded copy, wherever it is shown; nothing while there is none here. The same function until it starts over. */
   edit: (change: (value: T) => T) => void
   /**
    * Something this shows was just changed on the server, by a call that began
@@ -121,18 +121,29 @@ export function useRead<T>(key: readonly string[] | null, read: (shown?: T) => P
   // The cache drops a copy that nothing subscribes to.
   useEffect(() => last?.observer.subscribe(() => undefined), [last])
 
-  const failed = since(copy?.failure) ?? since(failure)
+  const edit = useCallback(
+    (change: (value: T) => T) =>
+      void client.setQueryData<Copy<T>>(queryKey, (held) => (held && held.at > after ? { ...held, value: change(held.value) } : undefined)),
+    // `queryKey` says what `hash` says.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [client, hash, after],
+  )
+
+  const failed = value ? undefined : (since(copy?.failure) ?? since(failure))
+  const ready = value !== undefined
+  const data = value?.value
+  // The same object until it says something else: effects depend on it.
+  const loaded = useMemo<Loaded<T>>(
+    () => (ready ? { status: 'ready', data: data as T } : failed ? { status: 'failed', error: failed.error } : { status: 'loading' }),
+    [ready, data, failed],
+  )
   const now = () => since(client.getQueryData<Copy<T>>(queryKey))?.value
   return {
-    loaded: value ? { status: 'ready', data: value.value } : failed ? { status: 'failed', error: failed.error } : { status: 'loading' },
+    loaded,
     now,
     restart: () => setStarts((n) => n + 1),
     refresh: () => ask(now()),
-    edit: (change) =>
-      void client.setQueryData<Copy<T>>(queryKey, (held) => {
-        const shown = since(held)
-        return shown && { ...shown, value: change(shown.value) }
-      }),
+    edit,
     saved: (began) => {
       const query = client.getQueryState<Copy<T>>(queryKey)
       if (query?.fetchStatus === 'fetching' || (query?.data?.at ?? 0) > began) void ask(now())

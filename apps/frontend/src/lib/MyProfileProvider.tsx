@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useCallback, useMemo, type ReactNode } from 'react'
 import { LoadState } from '../components/LoadState'
 import { api, errorText } from './api'
 import { uploadImage as upload } from './media'
@@ -61,10 +61,6 @@ async function readMyProfile(): Promise<MyProfile> {
 export function MyProfileProvider({ children }: { children: ReactNode }) {
   const { loaded, restart, edit } = useRead(['my profile'], readMyProfile)
   const profile = loaded.status === 'ready' ? loaded.data : null
-  const show = useRef(edit)
-  useEffect(() => {
-    show.current = edit
-  })
   const save = useCallback(
     async (next: MyProfile, files: PictureFiles) => {
       const was = profile
@@ -100,7 +96,7 @@ export function MyProfileProvider({ children }: { children: ReactNode }) {
       // Whatever the server took is shown, even when the other part failed.
       const view = profileResult.status === 'fulfilled' ? profileResult.value : null
       const settings = settingsResult.status === 'fulfilled' ? settingsResult.value : null
-      show.current((shown) => ({ ...shown, ...(view && fromView(view)), ...(settings && fromSettings(settings)) }))
+      edit((shown) => ({ ...shown, ...(view && fromView(view)), ...(settings && fromSettings(settings)) }))
       if (view) {
         // The pictures are saved: a retry of the rest mustn't upload them again.
         delete files.avatar
@@ -108,7 +104,7 @@ export function MyProfileProvider({ children }: { children: ReactNode }) {
       }
       for (const result of [profileResult, settingsResult]) if (result.status === 'rejected') throw result.reason
     },
-    [profile],
+    [profile, edit],
   )
 
   const value = useMemo(() => profile && { profile, save }, [profile, save])
