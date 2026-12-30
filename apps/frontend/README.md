@@ -13,7 +13,7 @@ the unit tests beside the code (`*.test.ts`, Vitest in jsdom).
 - `src/lib/e2ee/` — the device's keys for encrypted messages: the root secret in IndexedDB, setup, recovery, other people's keys.
 - `src/lib/messages/` — conversations, threads, files and live events of encrypted messages; `src/pages/messages/` their screens.
 - `src/theme/` — colour themes.
-- `src/i18n/` — translations (`uk`, `en`).
+- `src/i18n/` — finds the person's language and starts i18next; the words are in `packages/i18n`.
 
 ## Styles
 
@@ -42,8 +42,8 @@ A new scheme needs a `Theme` object here and its id in the backend's
 
 ## i18n
 
-`i18next` + `react-i18next`. Strings live in `src/i18n/locales/{uk,en}.json`;
-keys are typed from `uk.json`. Plurals use i18next suffixes (`_one`, `_few`,
+`i18next` + `react-i18next`. Strings live in the workspace package `@pletyvo/i18n`
+(`packages/i18n/src/locales/{uk,en}.json`); keys are typed from `uk.json`. Plurals use i18next suffixes (`_one`, `_few`,
 `_many`, `_other` for Ukrainian). The language is detected from the browser
 and saved in `localStorage` (`pletyvo.lang`). Dates use `Intl`.
 

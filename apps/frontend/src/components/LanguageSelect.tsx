@@ -1,6 +1,6 @@
+import { languages } from '@pletyvo/i18n'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import { languages } from '../i18n'
 import styles from './LanguageSelect.module.css'
 
 export function LanguageSelect({ showLabel = false, className }: { showLabel?: boolean; className?: string }) {

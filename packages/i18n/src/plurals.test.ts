@@ -1,5 +1,9 @@
+import { createInstance } from 'i18next'
 import { describe, expect, it } from 'vitest'
-import i18n from './index'
+import { i18nOptions } from './index'
+
+const i18n = createInstance()
+await i18n.init(i18nOptions)
 
 describe('"Friends from N other servers"', () => {
   const sentence = (lng: 'uk' | 'en', count: number) => i18n.getFixedT(lng)('feed.yourServerFriends', { count })
