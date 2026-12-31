@@ -60,7 +60,7 @@ describe('a new post', () => {
   const start = (device = slowDevice().device) => {
     const form: PostForm = postForm(device)
     form.files.open()
-    return drawn(form, usePostForm)
+    return drawn(form, () => ({ ...usePostForm(form), begun: form.begun() }))
   }
 
   it('goes with words: trimmed, to the audience chosen; then the form is as it was at first', async () => {
@@ -144,7 +144,7 @@ describe('a new comment', () => {
   const start = (device = slowDevice().device) => {
     const form: CommentForm = commentForm('post-1', device)
     form.files.open()
-    return drawn(form, useCommentForm)
+    return drawn(form, () => ({ ...useCommentForm(form), begun: form.begun() }))
   }
   const sentFields = () => server.asked.map((request) => JSON.parse(request.slice(request.indexOf('{'))) as Record<string, unknown>)
 

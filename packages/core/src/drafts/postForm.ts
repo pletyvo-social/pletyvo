@@ -26,7 +26,12 @@ export type PostForm = ReturnType<typeof postForm>
 export function postForm(device: DraftDevice) {
   const store = createStore<State>()(() => BLANK)
   const files = draftFiles({ kind: 'post', limit: POST_LIMITS.media, device, onProblem: (error) => store.setState({ error }) })
-  return { store, files }
+  return {
+    store,
+    files,
+    /** Whether something would be lost with it. */
+    begun: () => store.getState().text.trim() !== '' || store.getState().sticker !== null || files.any(),
+  }
 }
 
 export function usePostForm({ store, files: draft }: PostForm) {
@@ -51,8 +56,6 @@ export function usePostForm({ store, files: draft }: PostForm) {
     left,
     /** Whether the form says how many are left. */
     counting: length >= POST_LIMITS.text * COUNTER_FROM,
-    /** Whether something would be lost with the form. */
-    begun: something || files.reading,
     /** Words, photos and videos (all uploaded), or a sticker. */
     canSubmit,
     /** Hands the post to `publish`: true once it is out and the form is blank again. Else it stays, with the reason. */

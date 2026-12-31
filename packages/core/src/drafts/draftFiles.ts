@@ -80,6 +80,8 @@ export type DraftFiles = {
   retry: (image: DraftImage) => void
   setAltFor: (id: string | null) => void
   setAlt: (value: string) => void
+  /** Whether there are any, or some are still being read. */
+  any: () => boolean
   /** The pictures with their descriptions trimmed, to hand over. */
   ready: () => DraftImage[]
   /** Once they are sent: what was sent shows the server's copies. */
@@ -247,6 +249,10 @@ export function draftFiles({ kind, limit, device, onProblem }: Options): DraftFi
     },
     setAltFor: (altFor) => change(() => ({ altFor })),
     setAlt: (altText) => change(({ images, altFor }) => ({ images: images.map((i) => (i.id === altFor ? { ...i, altText } : i)) })),
+    any() {
+      const { images, waiting } = store.getState()
+      return images.length + waiting > 0
+    },
     ready: () => store.getState().images.map((image) => ({ ...image, altText: image.altText.trim() })),
     clear() {
       const { images } = store.getState()
@@ -266,6 +272,7 @@ export type FormFiles = ReturnType<typeof useDraftFiles>
  */
 export function useDraftFiles(draft: DraftFiles, locked = false) {
   const { images, waiting, converting, altFor } = useStore(draft.store)
+  const room = Math.max(draft.limit - images.length - waiting, 0)
   const unless = <A extends unknown[]>(work: (...given: A) => void) => {
     return (...given: A) => {
       if (!locked) work(...given)
@@ -274,8 +281,9 @@ export function useDraftFiles(draft: DraftFiles, locked = false) {
   return {
     kind: draft.kind,
     images,
-    /** Whether as many as may go are picked, or will be once those being read are. */
-    full: images.length + waiting >= draft.limit,
+    /** How many more may go, once those being read are in. */
+    room,
+    full: room === 0,
     /** Pictures just picked are still being read. */
     reading: waiting > 0,
     /** Some of those take seconds. */

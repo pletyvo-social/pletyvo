@@ -214,6 +214,31 @@ describe('the files of a draft', () => {
     expect(uploadToStorage).toHaveBeenCalledTimes(1)
   })
 
+  it('tells its form how many more may go, those being read counted', async () => {
+    const reading = held<{ width: number; height: number }>()
+    const { draft } = await start('comment', device({ pictureSize: () => reading.answer }), 3)
+    let form: ReturnType<typeof useDraftFiles>
+    const Form = () => {
+      form = useDraftFiles(draft)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(createElement(Form)))
+    expect(form!).toMatchObject({ room: 3, full: false })
+    let added: Promise<void>
+    await act(async () => {
+      added = draft.add([photo('a.jpg'), photo('b.jpg')])
+    })
+    expect(form!).toMatchObject({ room: 1, full: false, reading: true })
+    await act(async () => {
+      reading.come({ width: 1, height: 1 })
+      await added
+      await draft.add([photo('c.jpg')])
+    })
+    expect(form!).toMatchObject({ room: 0, full: true, reading: false })
+    await act(async () => root.unmount())
+  })
+
   it('changes nothing while its form is sending it', async () => {
     const { draft } = await start('comment')
     await draft.add([photo('a.jpg')])

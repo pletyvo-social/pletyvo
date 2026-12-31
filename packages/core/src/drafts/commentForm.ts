@@ -25,7 +25,13 @@ export type CommentForm = ReturnType<typeof commentForm>
 export function commentForm(postId: string, device: DraftDevice) {
   const store = createStore<State>()(() => ({ text: '', error: '', problem: '', busy: false }))
   const files = draftFiles({ kind: 'comment', limit: POST_LIMITS.media, device, onProblem: (problem) => store.setState({ problem }) })
-  return { postId, store, files }
+  return {
+    postId,
+    store,
+    files,
+    /** Whether something would be lost with it. */
+    begun: () => store.getState().text.trim() !== '' || files.any(),
+  }
 }
 
 export function useCommentForm({ postId, store, files: draft }: CommentForm) {
@@ -47,8 +53,6 @@ export function useCommentForm({ postId, store, files: draft }: CommentForm) {
     left,
     /** Whether the form says how many are left. */
     counting: left <= COUNTER_FROM,
-    /** Whether something would be lost with the form. */
-    begun: something || files.reading,
     /** Words, pictures, or both; not before the pictures just picked are read. */
     canSend,
     /**
