@@ -234,6 +234,58 @@ describe('useRead', () => {
     expect(now()).toBe('one, liked')
   })
 
+  describe('refreshOrThrow()', () => {
+    /** Asks for it, and what came of that: nothing while the server hasn't answered. */
+    function asked() {
+      const outcome: { is?: unknown } = {}
+      act(() => void places.page.refreshOrThrow().then(() => (outcome.is = 'read'), (error: unknown) => (outcome.is = error)))
+      return outcome
+    }
+
+    it('says why when it fails, while the copy stays', async () => {
+      open({ page: '/a' })
+      await server.answer('/a', 'one')
+      const first = asked()
+      await server.fail('/a', lost)
+      expect(first.is).toBe(lost)
+      expect(now()).toBe('one')
+      const second = asked()
+      await server.answer('/a', 'two')
+      expect(second.is).toBe('read')
+      expect(now()).toBe('two')
+    })
+
+    it('starts over where nothing could be read: the page itself says how that goes', async () => {
+      open({ page: '/a' })
+      await server.fail('/a', lost)
+      const outcome = asked()
+      expect(now()).toBe('loading')
+      await server.fail('/a', lost)
+      expect(outcome.is).toBe('read')
+      expect(now()).toBe('failed: lost')
+      expect(server.asked).toEqual(['GET /a', 'GET /a'])
+    })
+
+    it('asks for nothing more while it loads', async () => {
+      open({ page: '/a' })
+      const outcome = asked()
+      await server.answer('/a', 'one')
+      expect(outcome.is).toBe('read')
+      expect(server.asked).toEqual(['GET /a'])
+    })
+
+    it('says nothing about a question that a newer one took the place of', async () => {
+      open({ page: '/a' })
+      await server.answer('/a', 'one')
+      const older = asked()
+      act(() => void places.page.refresh())
+      await server.fail('/a', lost)
+      await server.answer('/a', 'two')
+      expect(older.is).toBe('read')
+      expect(now()).toBe('two')
+    })
+  })
+
   it('drops the answer to a question of the last sign-in', async () => {
     signedIn({ accessToken: tokenFor('olena'), expiresIn: 900 })
     open({ page: '/a' })

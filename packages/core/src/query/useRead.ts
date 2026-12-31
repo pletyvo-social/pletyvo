@@ -1,4 +1,4 @@
-import { hashKey, type QueryClient, type QueryFunctionContext, QueryObserver } from '@tanstack/react-query'
+import { CancelledError, hashKey, type QueryClient, type QueryFunctionContext, QueryObserver } from '@tanstack/react-query'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { scoped, sessionClient } from './client'
 
@@ -12,6 +12,12 @@ export type Read<T> = {
   restart: () => void
   /** Reads again while the copy stays on screen, also when that fails. Never rejects. */
   refresh: () => Promise<void>
+  /**
+   * `refresh()` for someone who asks for it and is to know how it went: it
+   * rejects when nothing answers. Where nothing could be read so far it starts
+   * over, and the page says how that goes, as it does while it loads.
+   */
+  refreshOrThrow: () => Promise<void>
   /** Changes the loaded copy, wherever it is shown; nothing while there is none here. The same function until it starts over. */
   edit: (change: (value: T) => T) => void
   /**
@@ -101,13 +107,17 @@ export function useRead<T>(key: readonly string[] | null, read: (shown?: T) => P
   const subscribe = useCallback((tell: () => void) => observer.subscribe(tell), [observer])
   const { data: copy, error: failure } = useSyncExternalStore(subscribe, () => observer.getCurrentResult())
 
-  /** Asks the server. The newest question counts: the answer to an older one is dropped. */
-  const ask = async (shown?: T): Promise<void> => {
+  /** Asks the server, and says why when that fails. The newest question counts: the answer to an older one is dropped. */
+  const ask = async (shown?: T): Promise<Failure | undefined> => {
     const question = client.defaultQueryOptions<Copy<T>>({ queryKey, queryFn: (context) => copyOf(context, read(shown)) })
     const query = client.getQueryCache().build(client, question)
     void query.cancel({ silent: true })
     // Not the client's fetchQuery(), which skips the question when the device's clock was set back.
-    await query.fetch(question).catch(() => undefined)
+    try {
+      await query.fetch(question)
+    } catch (failure) {
+      if (!(failure instanceof CancelledError)) return failure as Failure
+    }
   }
 
   // In the same breath as `after` moves: an answer to an older question can't come in between.
@@ -138,11 +148,17 @@ export function useRead<T>(key: readonly string[] | null, read: (shown?: T) => P
     [ready, data, failed],
   )
   const now = () => since(client.getQueryData<Copy<T>>(queryKey))?.value
+  const restart = () => setStarts((n) => n + 1)
   return {
     loaded,
     now,
-    restart: () => setStarts((n) => n + 1),
-    refresh: () => ask(now()),
+    restart,
+    refresh: async () => void (await ask(now())),
+    refreshOrThrow: async () => {
+      if (loaded.status === 'failed') restart()
+      const failure = loaded.status === 'ready' ? await ask(now()) : undefined
+      if (failure) throw failure.error
+    },
     edit,
     saved: (began) => {
       const query = client.getQueryState<Copy<T>>(queryKey)

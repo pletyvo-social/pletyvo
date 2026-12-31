@@ -15,8 +15,10 @@ export type PostStream = Pick<ListCopy<Post>, 'more'> & {
   /** A new post, on top (on a group's wall, below its pinned one). */
   add: (post: Post) => void
   remove: (post: Post) => void
-  /** Reads the newest page again and puts what is new in its place; the new ones. */
+  /** Reads the newest page again and puts what is new in its place; the new ones. None when nothing answers: the posts stay. */
   refresh: () => Promise<Post[]>
+  /** As `Read.refreshOrThrow()`, for the newest page. */
+  refreshOrThrow: () => Promise<void>
   /** A post was pinned or unpinned; `post` is as it is now. */
   pinChanged: (post: Post) => void
 }
@@ -83,19 +85,15 @@ export function usePosts(path: string, { pinnedFirst = false }: { pinnedFirst?: 
   const firstPage = `${path}?limit=${PAGE_SIZE}`
   const { loaded, now, restart, loadMore, edit, merge } = useListAt<Post>(firstPage, (post) => post.id)
 
-  async function refresh(): Promise<Post[]> {
+  async function readNewest(): Promise<Post[]> {
     const asked = now()?.items.map((post) => post.id)
     if (!asked) return []
     let fresh: Post[] = []
-    try {
-      await merge(api<Page<Post>>(firstPage), (list, page) => {
-        const known = new Set(list.items.map((post) => post.id))
-        fresh = page.items.filter((post) => !known.has(post.id))
-        return withFreshPage(list, page, new Set(asked), pinnedFirst)
-      })
-    } catch {
-      // Offline: the posts shown stay.
-    }
+    await merge(api<Page<Post>>(firstPage), (list, page) => {
+      const known = new Set(list.items.map((post) => post.id))
+      fresh = page.items.filter((post) => !known.has(post.id))
+      return withFreshPage(list, page, new Set(asked), pinnedFirst)
+    })
     return fresh
   }
 
@@ -107,7 +105,11 @@ export function usePosts(path: string, { pinnedFirst = false }: { pinnedFirst?: 
     more: loaded.status === 'ready' ? loaded.data.more : 'idle',
     retry: restart,
     loadMore,
-    refresh,
+    refresh: () => readNewest().catch(() => []),
+    refreshOrThrow: async () => {
+      if (loaded.status === 'failed') restart()
+      else await readNewest()
+    },
     add: (post) => edit((posts) => withNewPost(posts, post, pinnedFirst)),
     remove: (post) => edit((posts) => posts.filter((shown) => shown.id !== post.id)),
     pinChanged: (post) => edit((posts) => withPinChange(posts, post)),

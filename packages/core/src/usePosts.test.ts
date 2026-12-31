@@ -73,10 +73,10 @@ describe('usePosts', () => {
   }
   /** `refresh()`, and what it says is new once the server answered. */
   async function refreshed(settle: () => Promise<void>) {
-    let fresh: Post[] | undefined
-    act(() => void stream.refresh().then((posts) => (fresh = posts)))
+    let fresh = Promise.resolve<Post[]>([])
+    act(() => void (fresh = stream.refresh()))
     await settle()
-    return fresh?.map((p) => p.id)
+    return (await fresh).map((p) => p.id)
   }
 
   beforeEach(() => {
@@ -190,6 +190,34 @@ describe('usePosts', () => {
     expect(fresh).toEqual([])
     expect(stream.status).toBe('ready')
     expect(shown()).toEqual(['f', 'e', 'd', 'c', 'b', 'a'])
+  })
+
+  it('says on refreshOrThrow() why the newest could not be read, and the posts stay', async () => {
+    await threePages()
+    const outcomes: unknown[] = []
+    const ask = () => act(() => void stream.refreshOrThrow().then(() => outcomes.push('read'), (error: unknown) => outcomes.push(error)))
+    const lost = new Error('lost')
+    ask()
+    await server.fail('/feed?limit=20', lost)
+    expect(shown()).toEqual(['f', 'e', 'd', 'c', 'b', 'a'])
+    ask()
+    await server.answer('/feed?limit=20', page(['g', 'f'], 'f'))
+    expect(shown()).toEqual(['g', 'f', 'e', 'd', 'c', 'b', 'a'])
+    expect(outcomes).toEqual([lost, 'read'])
+  })
+
+  it('starts over on refreshOrThrow() where the posts could not be loaded, and asks for nothing more while they load', async () => {
+    open('/feed')
+    const ask = () => act(() => void stream.refreshOrThrow())
+    ask()
+    expect(server.asked).toEqual(['GET /feed?limit=20'])
+    await server.fail('/feed?limit=20', new Error('lost'))
+    expect(stream.status).toBe('failed')
+    ask()
+    expect(stream.status).toBe('loading')
+    await server.answer('/feed?limit=20', page(['a']))
+    expect(shown()).toEqual(['a'])
+    expect(server.asked).toEqual(['GET /feed?limit=20', 'GET /feed?limit=20'])
   })
 
   it('asks for nothing on refresh() before the posts are there', async () => {
