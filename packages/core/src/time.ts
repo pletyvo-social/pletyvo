@@ -18,8 +18,9 @@ export function formatRelative(iso: string, locale: string, now = Date.now()) {
   }
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
   for (const [unit, size] of UNITS) {
-    if (Math.abs(seconds) >= size) return rtf.format(Math.round(seconds / size), unit)
+    if (-seconds >= size) return rtf.format(Math.round(seconds / size), unit)
   }
+  // Or it is yet to come, by a clock that is behind the server's.
   return rtf.format(0, 'second')
 }
 
