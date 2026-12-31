@@ -1,8 +1,9 @@
 import { api, errorText } from '@pletyvo/api-client/api'
 import { useMyProfile } from '@pletyvo/core/myProfile'
-import { readRecent, recentStickers, rememberSticker, stickerImage, type StickerRef } from '@pletyvo/core/stickers'
+import { type PickerTab, readPickerTab, savePickerTab, stickerImage, type StickerRef } from '@pletyvo/core/stickers'
 import { useResource } from '@pletyvo/core/useResource'
-import type { Pack, Packs, Sticker } from '@pletyvo/types'
+import { useStickerPicker } from '@pletyvo/core/useStickerPicker'
+import type { Pack, Sticker } from '@pletyvo/types'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useParams } from 'react-router'
@@ -69,19 +70,6 @@ export function Sheet({ children, close, anchor, title }: { children: ReactNode;
   )
 }
 
-const TAB_KEY = 'picker-tab'
-type PickerTab = 'emoji' | 'stickers'
-
-/** The tab the picker opened on last, of those it has now. */
-function lastTab(tabs: PickerTab[]): PickerTab {
-  try {
-    const saved = localStorage.getItem(TAB_KEY)
-    return tabs.find((tab) => tab === saved) ?? tabs[0]
-  } catch {
-    return tabs[0]
-  }
-}
-
 /**
  * The button beside a field that opens emoji and stickers, each on its tab
  * when both are given (`onEmoji`, `onPick`), the last one used first. An
@@ -108,7 +96,7 @@ export function StickerPicker({
   const { anchor, dock } = panel ?? {}
   const trigger = useRef<HTMLButtonElement>(null)
   const tabs: PickerTab[] = [...(onEmoji ? (['emoji'] as const) : []), ...(onPick ? (['stickers'] as const) : [])]
-  const [chosen, setChosen] = useState<PickerTab>(() => lastTab(tabs))
+  const [chosen, setChosen] = useState<PickerTab>(() => readPickerTab(tabs))
   const tab = tabs.includes(chosen) ? chosen : tabs[0]
   const title = tabs.length > 1 ? t('picker.title') : tab === 'emoji' ? t('picker.emoji') : t('stickers.title')
   const close = () => setPanel(undefined)
@@ -124,11 +112,7 @@ export function StickerPicker({
               aria-selected={each === tab}
               onClick={() => {
                 setChosen(each)
-                try {
-                  localStorage.setItem(TAB_KEY, each)
-                } catch {
-                  /* Storage may be disabled. */
-                }
+                savePickerTab(each)
               }}
             >
               {t(each === 'emoji' ? 'picker.emoji' : 'picker.stickers')}
@@ -232,42 +216,23 @@ function Choices({ warn, choose }: { warn: boolean; choose: (s: Sticker) => void
   const { slug } = useParams()
   const { profile } = useMyProfile()
   const { t } = useTranslation()
-  const elsewhere = slug?.includes('@') ? slug : null
-  const { loaded } = useResource<Packs>('/stickers/picker' + (slug && !elsewhere ? '?group=' + encodeURIComponent(slug) : ''))
-  // A group's of another server come from there: added when they do, and left out when they don't.
-  const { loaded: their } = useResource<Packs>(elsewhere && '/groups/' + encodeURIComponent(elsewhere) + '/stickers')
-  const theirs = their.status === 'ready' ? their.data.packs : []
-  const [tab, setTab] = useState<string>()
-  const [search, setSearch] = useState('')
-  const key = 'recent-stickers:' + profile?.username
-  if (loaded.status !== 'ready') return <p className={styles.choices}>{loaded.status === 'failed' ? errorText(loaded.error) : '…'}</p>
-  const packs = [...loaded.data.packs, ...theirs]
-  const recent = recentStickers(packs, readRecent(key))
-  const active = tab ?? (recent.length ? 'recent' : packs[0]?.id)
-  const q = search.trim().toLocaleLowerCase()
-  const shown = q
-    ? packs.flatMap((p) => p.stickers.filter((s) => (p.name + ' ' + (s.caption ?? '')).toLocaleLowerCase().includes(q)))
-    : active === 'recent'
-      ? recent
-      : (packs.find((p) => p.id === active)?.stickers ?? [])
+  const { status, error, packs, shown, tab, openTab, query, setQuery, picked } = useStickerPicker(profile?.username, slug)
+  if (status !== 'ready') return <p className={styles.choices}>{status === 'failed' ? errorText(error) : '…'}</p>
   return (
     <>
       <input
         type="search"
         placeholder={t('stickers.search')}
         aria-label={t('stickers.search')}
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
       />
       {warn && <small>{t('stickers.warning')}</small>}
       <div className={styles.tabs}>
         <button
           type="button"
-          aria-pressed={active === 'recent'}
-          onClick={() => {
-            setSearch('')
-            setTab('recent')
-          }}
+          aria-pressed={tab === 'recent'}
+          onClick={() => openTab('recent')}
           title={t('stickers.recent')}
           aria-label={t('stickers.recent')}
         >
@@ -277,12 +242,9 @@ function Choices({ warn, choose }: { warn: boolean; choose: (s: Sticker) => void
           <button
             type="button"
             key={p.id}
-            aria-pressed={p.id === active}
+            aria-pressed={p.id === tab}
             title={p.name}
-            onClick={() => {
-              setSearch('')
-              setTab(p.id)
-            }}
+            onClick={() => openTab(p.id)}
           >
             {p.stickers[0] ? <img src={p.stickers[0].smallUrl} alt={p.name} /> : p.name}
           </button>
@@ -295,7 +257,7 @@ function Choices({ warn, choose }: { warn: boolean; choose: (s: Sticker) => void
             key={s.id}
             title={s.caption ?? undefined}
             onClick={() => {
-              rememberSticker(key, s.id)
+              picked(s)
               choose(s)
             }}
           >

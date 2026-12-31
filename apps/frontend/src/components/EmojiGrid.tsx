@@ -1,27 +1,10 @@
-import { type EmojiEntry, readRecentEmoji, readTone, rememberEmoji, saveTone, searchEmoji, toned } from '@pletyvo/core/emoji'
+import { EMOJI_GROUPS, HANDS } from '@pletyvo/core/emoji'
 import { MyProfileContext } from '@pletyvo/core/myProfile'
+import { type EmojiLists, useEmojiPicker } from '@pletyvo/core/useEmojiPicker'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { loadEmoji } from '../lib/emojiLists'
 import styles from './EmojiGrid.module.css'
-
-/** Recent emoji are each account's: a browser may be shared, and some were picked for messages. */
-const recentKey = (username: string | undefined) => 'recent-emoji:' + username
-/** Emojibase's groups, each with the emoji its tab shows (2, skin tone parts, is left out). */
-const GROUPS = [
-  [0, '😀'],
-  [1, '👋'],
-  [3, '🐻'],
-  [4, '🍔'],
-  [5, '✈️'],
-  [6, '⚽'],
-  [7, '💡'],
-  [8, '🔣'],
-  [9, '🏳️'],
-] as const
-const HAND = ['✋', '✋🏻', '✋🏼', '✋🏽', '✋🏾', '✋🏿']
-
-type Lists = { list: EmojiEntry[]; english?: EmojiEntry[] }
 
 /**
  * Every emoji, by group, with the recent ones first, a search over their
@@ -31,13 +14,12 @@ type Lists = { list: EmojiEntry[]; english?: EmojiEntry[] }
 export function EmojiGrid({ onPick, autoFocusSearch = false }: { onPick: (emoji: string) => void; autoFocusSearch?: boolean }) {
   const { t, i18n } = useTranslation()
   const language = i18n.language.startsWith('uk') ? 'uk' : 'en'
-  const [lists, setLists] = useState<Lists | 'failed'>()
+  const [lists, setLists] = useState<EmojiLists | 'failed'>()
   const [attempt, setAttempt] = useState(0)
-  const recentAt = recentKey(useContext(MyProfileContext)?.profile.username)
-  const [recent, setRecent] = useState(() => readRecentEmoji(recentAt))
-  const [tab, setTab] = useState<number | 'recent'>(() => (recent.length ? 'recent' : 0))
-  const [query, setQuery] = useState('')
-  const [tone, setTone] = useState(readTone)
+  const { shown, tab, openTab, query, setQuery, tone, chooseTone, picked } = useEmojiPicker(
+    lists === 'failed' ? undefined : lists,
+    useContext(MyProfileContext)?.profile.username,
+  )
   const [choosingTone, setChoosingTone] = useState(false)
   const grid = useRef<HTMLDivElement>(null)
 
@@ -69,22 +51,8 @@ export function EmojiGrid({ onPick, autoFocusSearch = false }: { onPick: (emoji:
       </p>
     )
 
-  const pick = (emoji: string) => {
-    rememberEmoji(recentAt, emoji)
-    setRecent(readRecentEmoji(recentAt))
-    onPick(emoji)
-  }
-  const named = new Map(lists?.list.map((entry) => [entry.emoji, entry.name]))
-  const shown: { emoji: string; name: string }[] = !lists
-    ? []
-    : query.trim()
-      ? searchEmoji(lists.list, query, lists.english).map((entry) => ({ emoji: toned(entry, tone), name: entry.name }))
-      : tab === 'recent'
-        ? recent.map((emoji) => ({ emoji, name: named.get(emoji) ?? emoji }))
-        : lists.list.filter((entry) => entry.group === tab).map((entry) => ({ emoji: toned(entry, tone), name: entry.name }))
   const select = (next: number | 'recent') => {
-    setQuery('')
-    setTab(next)
+    openTab(next)
     grid.current?.scrollTo?.({ top: 0 })
   }
 
@@ -107,12 +75,12 @@ export function EmojiGrid({ onPick, autoFocusSearch = false }: { onPick: (emoji:
           aria-expanded={choosingTone}
           onClick={() => setChoosingTone((open) => !open)}
         >
-          {HAND[tone]}
+          {HANDS[tone]}
         </button>
       </div>
       {choosingTone && (
         <div className={styles.tones} role="radiogroup" aria-label={t('picker.tone')}>
-          {HAND.map((hand, n) => (
+          {HANDS.map((hand, n) => (
             <button
               type="button"
               key={hand}
@@ -120,8 +88,7 @@ export function EmojiGrid({ onPick, autoFocusSearch = false }: { onPick: (emoji:
               aria-checked={n === tone}
               aria-label={n ? (t('picker.tones', { returnObjects: true }) as string[])[n - 1] : t('picker.toneNone')}
               onClick={() => {
-                saveTone(n)
-                setTone(n)
+                chooseTone(n)
                 setChoosingTone(false)
               }}
             >
@@ -134,7 +101,7 @@ export function EmojiGrid({ onPick, autoFocusSearch = false }: { onPick: (emoji:
         <button type="button" role="tab" aria-selected={!query && tab === 'recent'} aria-label={t('picker.recent')} title={t('picker.recent')} onClick={() => select('recent')}>
           ◷
         </button>
-        {GROUPS.map(([group, icon]) => (
+        {EMOJI_GROUPS.map(([group, icon]) => (
           <button
             type="button"
             role="tab"
@@ -151,7 +118,17 @@ export function EmojiGrid({ onPick, autoFocusSearch = false }: { onPick: (emoji:
       <div className={styles.grid} ref={grid} role="tabpanel">
         {!lists && <p className={styles.state}>…</p>}
         {shown.map(({ emoji, name }) => (
-          <button type="button" key={emoji} data-emoji={emoji} title={name} aria-label={name} onClick={() => pick(emoji)}>
+          <button
+            type="button"
+            key={emoji}
+            data-emoji={emoji}
+            title={name}
+            aria-label={name}
+            onClick={() => {
+              picked(emoji)
+              onPick(emoji)
+            }}
+          >
             {emoji}
           </button>
         ))}

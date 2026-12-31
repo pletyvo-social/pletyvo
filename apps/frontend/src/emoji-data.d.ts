@@ -1,5 +1,6 @@
-/** The emoji list of one language, as `emoji-data.ts` builds it. */
+/** The emoji list of one language, as `emoji-data.ts` hands it over. */
 declare module 'virtual:emoji/*' {
-  const rows: [emoji: string, name: string, tags: string, group: number, tones?: string[]][]
+  import type { EmojiRow } from '@pletyvo/core/emoji'
+  const rows: EmojiRow[]
   export default rows
 }

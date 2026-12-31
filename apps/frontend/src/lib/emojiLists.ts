@@ -1,4 +1,4 @@
-import type { EmojiEntry, EmojiLanguage } from '@pletyvo/core/emoji'
+import { emojiEntries, type EmojiEntry, type EmojiLanguage } from '@pletyvo/core/emoji'
 
 const loaded = new Map<EmojiLanguage, Promise<EmojiEntry[]>>()
 
@@ -10,9 +10,7 @@ export function loadEmoji(language: EmojiLanguage): Promise<EmojiEntry[]> {
   let list = loaded.get(language)
   if (!list) {
     const module = language === 'uk' ? import('virtual:emoji/uk') : import('virtual:emoji/en')
-    list = module.then(({ default: rows }) =>
-      rows.map(([emoji, name, tags, group, tones]) => ({ emoji, name, tags: tags ? tags.split(' ') : [], group, ...(tones && { tones }) })),
-    )
+    list = module.then(({ default: rows }) => emojiEntries(rows))
     // Failed, it's tried again the next time.
     list.catch(() => loaded.delete(language))
     loaded.set(language, list)

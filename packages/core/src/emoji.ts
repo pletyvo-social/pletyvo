@@ -20,6 +20,28 @@ export interface EmojiEntry {
 
 export type EmojiLanguage = 'en' | 'uk'
 
+/** An emoji as the build leaves it in a list (`virtual:emoji/en`, `virtual:emoji/uk`): the tags are joined by spaces. */
+export type EmojiRow = [emoji: string, name: string, tags: string, group: number, tones?: string[]]
+
+export const emojiEntries = (rows: EmojiRow[]): EmojiEntry[] =>
+  rows.map(([emoji, name, tags, group, tones]) => ({ emoji, name, tags: tags ? tags.split(' ') : [], group, ...(tones && { tones }) }))
+
+/** Emojibase's groups, each with the emoji its tab shows (2, skin tone parts, is left out). */
+export const EMOJI_GROUPS = [
+  [0, '😀'],
+  [1, '👋'],
+  [3, '🐻'],
+  [4, '🍔'],
+  [5, '✈️'],
+  [6, '⚽'],
+  [7, '💡'],
+  [8, '🔣'],
+  [9, '🏳️'],
+] as const
+
+/** A hand without a skin tone, then in each, for where one is chosen. */
+export const HANDS = ['✋', '✋🏻', '✋🏼', '✋🏽', '✋🏾', '✋🏿'] as const
+
 const matches = (entry: EmojiEntry, words: string[]) =>
   words.every((word) => entry.name.toLocaleLowerCase().includes(word) || entry.tags.some((tag) => tag.toLocaleLowerCase().startsWith(word)))
 

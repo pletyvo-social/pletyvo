@@ -17,6 +17,20 @@ export function readRecent(key: string): string[] {
 export function rememberSticker(key: string, id: string) {
   platform().settings.set(key, JSON.stringify([id, ...readRecent(key).filter((old) => old !== id)].slice(0, 24)))
 }
+
+const TAB_KEY = 'picker-tab'
+/** What the picker beside a field offers. */
+export type PickerTab = 'emoji' | 'stickers'
+
+/** The tab the picker had open last, of those it has now. */
+export function readPickerTab(tabs: PickerTab[]): PickerTab {
+  const saved = platform().settings.get(TAB_KEY)
+  return tabs.find((tab) => tab === saved) ?? tabs[0]
+}
+export function savePickerTab(tab: PickerTab): void {
+  platform().settings.set(TAB_KEY, tab)
+}
+
 // Only the authenticated sender URI can select a remote origin.
 export function stickerImage(id: string, sender?: string) {
   if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return null
