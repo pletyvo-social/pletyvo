@@ -78,6 +78,11 @@
       "button": "Sign out on this phone",
       "title": "Sign out without the server?",
       "body": "{{host}} isn't answering, so it won't know that you signed out. Your messages will open on this phone again only with your recovery key."
+    },
+    "link": {
+      "copy": "Copy address",
+      "copied": "Address copied.",
+      "copyFailed": "Couldn't copy the address."
     }
   }
 }

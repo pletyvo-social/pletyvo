@@ -30,11 +30,13 @@ export function Questions() {
             <Text style={text(textSizes.body, '400')}>{body}</Text>
           </AlertDialog.Text>
         )}
-        <AlertDialog.DismissButton>
-          <TextButton colors={{ contentColor: colors.text }} onClick={() => answer(false)}>
-            <Text style={text(textSizes.body, '600')}>{cancel}</Text>
-          </TextButton>
-        </AlertDialog.DismissButton>
+        {cancel !== null && (
+          <AlertDialog.DismissButton>
+            <TextButton colors={{ contentColor: colors.text }} onClick={() => answer(false)}>
+              <Text style={text(textSizes.body, '600')}>{cancel}</Text>
+            </TextButton>
+          </AlertDialog.DismissButton>
+        )}
         <AlertDialog.ConfirmButton>
           <TextButton colors={{ contentColor: plain ? colors.link : colors.like }} onClick={() => answer(true)}>
             <Text style={text(textSizes.body, '600')}>{confirm}</Text>

@@ -21,6 +21,8 @@ describe('what the app asks for', () => {
     expect(reasons.map(([key]) => key).sort()).toEqual([
       'NSCameraUsageDescription',
       'NSMicrophoneUsageDescription',
+      // Without a question of its own, "Save Image" in the system's sheet asks to see all photos.
+      'NSPhotoLibraryAddUsageDescription',
       'NSPhotoLibraryUsageDescription',
     ])
     for (const [key, reason] of reasons) {
@@ -44,6 +46,25 @@ describe('what the app asks for', () => {
       ]),
     )
   })
+})
+
+test('the app turns with the phone, as the web app does', () => {
+  expect(made().orientation).toBe('default')
+})
+
+test("Android's own marks are in the app's brown, not in its green: the handles of selected text, the app in the list of open ones", async () => {
+  const mod = (made() as { mods?: { android?: { styles?: (given: object) => Promise<{ modResults: { resources: { style: object[] } } }> } } }).mods?.android?.styles
+  const theme = { $: { name: 'AppTheme', parent: 'Theme.AppCompat.DayNight.NoActionBar' }, item: [] }
+  const { modResults } = await mod!({ ...made(), modRequest: {}, modResults: { resources: { style: [theme] } } })
+  expect(modResults.resources.style).toEqual([
+    expect.objectContaining({
+      item: [
+        { $: { name: 'colorAccent' }, _: '#A8693A' },
+        { $: { name: 'android:textColorHighlight' }, _: '#66A8693A' },
+      ],
+    }),
+  ])
+  expect(made().primaryColor).toBe('#D9C9B3')
 })
 
 describe('what leaves the phone', () => {

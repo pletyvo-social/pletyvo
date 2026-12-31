@@ -1,6 +1,9 @@
+import { ApiError } from '@pletyvo/api-client/api'
 import { act, screen, userEvent } from '@testing-library/react-native'
 import { readFileSync } from 'node:fs'
-import { pullCircle, show } from '../test/show'
+import { showPage } from '../test/page'
+import { phone } from '../test/phone'
+import { pullCircle, show, sides } from '../test/show'
 import { Avatar } from './Avatar'
 import { Badge } from './Badge'
 import { lines } from './BannedAvatar'
@@ -10,6 +13,8 @@ import { LoadState } from './LoadState'
 import { Logo, wordmarks } from './Logo'
 import { Screen } from './Screen'
 import { Text } from './Text'
+
+afterEach(() => phone.reset())
 
 test('a card’s title is a heading, with its count', async () => {
   await show(<CardTitle count={12}>Друзі</CardTitle>)
@@ -80,7 +85,7 @@ test('the logo is the web’s drawing, and says the name', async () => {
 test('pulling a page down reads it again, and the circle turns until it is read', async () => {
   let read = () => {}
   const refresh = jest.fn(() => new Promise<void>((resolve) => (read = resolve)))
-  await show(
+  await showPage(
     <Screen refresh={refresh}>
       <Text>Стрічка</Text>
     </Screen>,
@@ -93,12 +98,41 @@ test('pulling a page down reads it again, and the circle turns until it is read'
   expect(refresh).toHaveBeenCalledTimes(1)
 })
 
-test('the circle stops also when the page couldn’t be read', async () => {
-  await show(
-    <Screen refresh={() => Promise.reject(new Error('offline'))}>
+test('a page keeps clear of the camera and the corners of a phone on its side, and its lines stay short', async () => {
+  phone.window({ width: 402, height: 874, top: 62, left: 0, right: 0 })
+  await showPage(
+    <Screen>
+      <Text>Стрічка</Text>
+    </Screen>,
+  )
+  expect(sides()).toEqual([0, 0])
+  // An iPhone with an island, and one without: there the lines alone decide.
+  await act(async () => phone.window({ width: 874, height: 402, top: 0, left: 62, right: 62 }))
+  expect(sides()).toEqual([117, 117])
+  await act(async () => phone.window({ width: 667, height: 375, left: 0, right: 0 }))
+  expect(sides()).toEqual([13.5, 13.5])
+  // A small Android phone with its camera on one side.
+  await act(async () => phone.window({ width: 640, height: 360, left: 24, right: 0 }))
+  expect(sides()).toEqual([24, 0])
+})
+
+test('a page that was pulled down says so when nothing answers, and is quiet again once it is read', async () => {
+  const refresh = jest.fn(() => Promise.reject<unknown>(new ApiError(0, 'NETWORK', 'Не вдається зв’язатися з сервером.')))
+  await showPage(
+    <Screen refresh={refresh}>
       <Text>Стрічка</Text>
     </Screen>,
   )
   await act(async () => pullCircle().onRefresh?.())
   expect(pullCircle().refreshing).toBe(false)
+  expect(screen.getByTestId('notice')).toHaveTextContent('Не вдається зв’язатися з сервером.')
+  expect(screen.getByText('Стрічка')).toBeOnTheScreen()
+
+  let read = () => {}
+  refresh.mockImplementation(() => new Promise<unknown>((resolve) => (read = () => resolve(null))))
+  await act(async () => pullCircle().onRefresh?.())
+  // An answer from before says nothing any more, and would be heard anew if it came again.
+  expect(screen.queryByTestId('notice')).toBeNull()
+  await act(async () => read())
+  expect(screen.queryByTestId('notice')).toBeNull()
 })

@@ -27,6 +27,7 @@ const pairs: [ThemeToken, ThemeToken][] = [
   ['link', 'bg'],
   ['link', 'surface'],
   ['link', 'surface-muted'],
+  ['link', 'active'],
   ['like', 'bg'],
   ['like', 'surface'],
   ['on-primary', 'primary'],

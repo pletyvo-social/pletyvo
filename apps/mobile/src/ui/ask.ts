@@ -7,13 +7,13 @@ type Question = {
   body?: string
   /** What the button does that says yes. */
   confirm: string
-  /** "Cancel" by default. */
-  cancel?: string
+  /** "Cancel" by default; null when there is nothing to choose. */
+  cancel?: string | null
   /** A plain go-ahead: nothing gets lost. */
   plain?: boolean
 }
 
-type Asked = Question & { cancel: string; plain: boolean; answer: (yes: boolean) => void }
+type Asked = Question & { cancel: string | null; plain: boolean; answer: (yes: boolean) => void }
 
 /** Android's questions without an answer yet: <Questions> shows the first of them. */
 export const useQuestions = create<{ waiting: Asked[] }>(() => ({ waiting: [] }))
@@ -37,8 +37,12 @@ export function ask({ title, body, confirm, cancel = i18n.t('common.cancel'), pl
       return
     }
     Alert.alert(title, body, [
-      { text: cancel, style: 'cancel', onPress: () => resolve(false) },
+      ...(cancel === null ? [] : [{ text: cancel, style: 'cancel' as const, onPress: () => resolve(false) }]),
       { text: confirm, style: plain ? 'default' : 'destructive', onPress: () => resolve(true) },
     ])
   })
 }
+
+/** Tells something in the phone's own way, with one button to close it. */
+export const tell = (title: string, body?: string): Promise<boolean> =>
+  ask({ title, body, confirm: i18n.t('photo.close'), cancel: null, plain: true })

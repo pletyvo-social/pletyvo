@@ -2,6 +2,7 @@
   "ios": {
     "NSCameraUsageDescription": "To take a photo or record a video message. Pletyvo sends only what you choose to send.",
     "NSMicrophoneUsageDescription": "To record the sound of a video message.",
+    "NSPhotoLibraryAddUsageDescription": "To add a photo or a video to your library when you save it. Pletyvo can't see what else is there.",
     "NSPhotoLibraryUsageDescription": "To let you choose photos and videos to post or send. Pletyvo sees only those you choose."
   }
 }

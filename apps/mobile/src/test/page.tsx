@@ -1,0 +1,11 @@
+import type { Language } from '@pletyvo/i18n'
+import type { ReactElement } from 'react'
+import { renderRouter } from 'expo-router/testing-library'
+import i18n from '../i18n'
+import { Around } from './show'
+
+/** Puts a part on a page of its own: for what asks whether its page is in view. */
+export async function showPage(part: ReactElement, language: Language = 'en') {
+  await i18n.changeLanguage(language)
+  return renderRouter({ index: () => <Around>{part}</Around> })
+}

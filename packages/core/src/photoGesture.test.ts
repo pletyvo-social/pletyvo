@@ -6,6 +6,7 @@ import {
   dragAxis,
   dragOffset,
   dragResult,
+  FLICK,
   isDoubleTap,
   MAX_ZOOM,
   NO_ZOOM,
@@ -47,6 +48,19 @@ describe('dragResult', () => {
 
   it('does nothing for a tap', () => {
     expect(dragResult(null, 2, 2, 0, 3)).toBe('none')
+  })
+
+  it('takes a flick for a long drag', () => {
+    expect(dragResult('x', -20, 0, 1, 3, -FLICK)).toBe('next')
+    expect(dragResult('x', 20, 0, 1, 3, FLICK)).toBe('previous')
+    expect(dragResult('y', 0, 20, 0, 1, FLICK)).toBe('close')
+    expect(dragResult('x', -20, 0, 1, 3, -FLICK / 2)).toBe('none')
+  })
+
+  it('stays when the finger flicks back', () => {
+    expect(dragResult('x', -200, 0, 1, 3, FLICK)).toBe('none')
+    expect(dragResult('y', 0, 200, 0, 1, -FLICK)).toBe('none')
+    expect(dragResult('y', 0, -20, 0, 1, FLICK)).toBe('none')
   })
 })
 

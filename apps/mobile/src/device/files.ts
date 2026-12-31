@@ -1,4 +1,5 @@
 import { Directory, File as DiskFile, Paths } from 'expo-file-system'
+import { shareAsync } from 'expo-sharing'
 
 /** A file on this phone: one the person picked, or one the app made. */
 export type PhoneFile = { uri: string; name: string; type: string; size: number }
@@ -38,8 +39,22 @@ export function chatFolder(id: string): Directory {
   return folder
 }
 
-/** Deletes the files of every chat: as the app starts, since it may have been killed, and as the person signs out. */
+/** What was handed to another app last: it may still be reading it once the system's sheet has closed. */
+const handed = () => new Directory(Paths.cache, 'shared')
+
+/** Hands the file at an address to the system's sheet, where one saves it or sends it on. */
+export async function shareAddress(address: string): Promise<void> {
+  const folder = handed()
+  if (folder.exists) folder.delete()
+  folder.create({ intermediates: true, idempotent: true })
+  const name = new URL(address).pathname.split('/').at(-1) || 'photo'
+  const file = await DiskFile.downloadFileAsync(address, new DiskFile(folder, name), { idempotent: true })
+  // Android asks what it is before it says who can take it, and doesn't know every ending.
+  const [, ending] = /\.(jpe?g|png|webp|gif|avif)$/i.exec(name) ?? []
+  await shareAsync(file.uri, { mimeType: ending && `image/${ending.toLowerCase().replace('jpg', 'jpeg')}` })
+}
+
+/** Deletes the files of every chat and what was shared: as the app starts, since it may have been killed, and as the person signs out. */
 export function emptyFiles(): void {
-  const all = chats()
-  if (all.exists) all.delete()
+  for (const folder of [chats(), handed()]) if (folder.exists) folder.delete()
 }

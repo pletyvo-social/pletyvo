@@ -9,7 +9,9 @@ export type LinkTarget = {
   address: string
   /** Its site: `example.org`. */
   host: string
-  /** Its words name another site, or letters in it look like others: show `address` and ask before opening it. */
+  /** Both as people read them, `https://кордон.укр/карта`: letters in their own script, unless those in the site's name may pass for others. */
+  shown: { host: string; address: string }
+  /** Its words name another site, or letters in it look like others: show the address and ask before opening it. */
   ask: boolean
 }
 
@@ -38,6 +40,28 @@ function looksLikeAnother(host: string): boolean {
   if (labels.every(isAscii)) return false
   return isAscii(labels.at(-1) ?? '') || labels.some((label) => /[a-z]/i.test(label) && !isAscii(label))
 }
+
+/** A site's name in its own script, when that is how it was typed and its letters pass for no others. */
+function shownHost(typed: string, { host, hostname, port }: URL): string {
+  const own = typed.normalize('NFKC').toLowerCase()
+  if (looksLikeAnother(own)) return host
+  try {
+    return new URL(`http://${own}`).hostname === hostname ? own + (port && `:${port}`) : host
+  } catch {
+    return host
+  }
+}
+
+/** The rest of an address with its letters as such: `/карта`. All else stays as it is: a blank, a slash, a mark that can't be seen. */
+const withLetters = (rest: string) =>
+  rest.replace(/(?:%[89A-F][\dA-F])+/gi, (bytes) => {
+    try {
+      const text = decodeURIComponent(bytes)
+      return /^[\p{L}\p{M}\p{N}]+$/u.test(text) ? text : bytes
+    } catch {
+      return bytes
+    }
+  })
 
 const siteOf = (host: string) => host.replace(/^www\./, '')
 
@@ -75,17 +99,21 @@ export function linkTarget(text: string, href: string): LinkTarget | null {
     return null
   }
   const site = siteOf(url.hostname)
+  const typed = typedHost(href)
+  const rest = url.pathname + url.search + url.hash
+  const host = shownHost(typed, url)
   const namesAnother = () => {
     for (const named of sitesIn(text)) if (named !== site) return true
     return false
   }
   return {
-    address: `${url.protocol}//${url.host}${url.pathname}${url.search}${url.hash}`,
+    address: `${url.protocol}//${url.host}${rest}`,
     host: url.host,
+    shown: { host, address: `${url.protocol}//${host}${withLetters(rest)}` },
     ask:
       url.username !== '' ||
       url.password !== '' ||
-      looksLikeAnother(typedHost(href)) ||
+      looksLikeAnother(typed) ||
       DIRECTION_MARKS.test(text) ||
       namesAnother(),
   }

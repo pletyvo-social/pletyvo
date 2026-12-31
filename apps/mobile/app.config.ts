@@ -1,10 +1,24 @@
 import type { ExpoConfig } from 'expo/config'
+import { AndroidConfig, withAndroidStyles } from 'expo/config-plugins'
 import en from './locales/en.json'
 import uk from './locales/uk.json'
 import { version } from './package.json'
 
 const GROUND = '#EFE9E1'
 const GROUND_DARK = '#1E1915'
+/** What Android itself draws over the app's text, seen well on the light schemes and on the dark. */
+const ACCENT = '#A8693A'
+
+/** Selected text: Android's own colour for it is a green. */
+const withAccent = (config: ExpoConfig) =>
+  withAndroidStyles(config, (made) => {
+    const parent = AndroidConfig.Styles.getAppThemeGroup()
+    const colors = { colorAccent: ACCENT, 'android:textColorHighlight': ACCENT.replace('#', '#66') }
+    for (const [name, value] of Object.entries(colors)) {
+      made.modResults = AndroidConfig.Styles.assignStylesValue(made.modResults, { add: true, parent, name, value })
+    }
+    return made
+  })
 
 /*
  * What Expo makes the iPhone and Android projects from (`ios/` and
@@ -17,15 +31,18 @@ export default (): ExpoConfig => {
    */
   const plainHttp = process.env.PLETYVO_PLAIN_HTTP === '1'
 
-  return {
+  return withAccent({
     name: 'Pletyvo',
     slug: 'pletyvo',
     version,
     scheme: 'pletyvo',
     platforms: ['ios', 'android'],
-    orientation: 'portrait',
+    // It turns with the phone, as the web app does.
+    orientation: 'default',
     userInterfaceStyle: 'automatic',
     backgroundColor: GROUND,
+    // Behind its name in Android's list of open apps.
+    primaryColor: '#D9C9B3',
     icon: './assets/icon.png',
     locales: { en, uk },
     // New code comes from the App Store and Google Play only.
@@ -106,5 +123,5 @@ export default (): ExpoConfig => {
       '@bacons/apple-targets',
     ],
     experiments: { typedRoutes: true },
-  }
+  })
 }

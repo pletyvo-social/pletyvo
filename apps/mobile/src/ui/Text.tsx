@@ -23,6 +23,9 @@ type Props = TextProps & {
 
 const InText = createContext(false)
 
+/** Around what is in a sheet. */
+export const InSheet = createContext(false)
+
 /**
  * Every word of the app. A `Text` inside another is a part of its line, and
  * takes from it what it doesn't say itself. Text grows with the size that is
@@ -32,6 +35,8 @@ export function Text({ size, weight, tone, style, ...rest }: Props) {
   const { colors } = useTheme().theme
   const inText = use(InText)
   const shownTone = tone ?? (inText ? undefined : 'text')
+  // The first text that can be selected takes the focus as a sheet opens, and Android marks it with a grey band.
+  const marked = use(InSheet) && Platform.OS === 'android'
   const own: TextStyle = {
     ...(size || !inText ? textSizes[size ?? 'body'] : undefined),
     ...(weight && { fontWeight: weights[weight] }),
@@ -43,6 +48,7 @@ export function Text({ size, weight, tone, style, ...rest }: Props) {
         style={[own, style]}
         maxFontSizeMultiplier={size === 'heading' || size === 'big' ? inHeading[size] : undefined}
         {...rest}
+        {...(marked && { selectable: false })}
       />
     </InText>
   )

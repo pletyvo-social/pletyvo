@@ -1,5 +1,5 @@
-import { Soon } from '../../../screens/Soon'
+import { FeedScreen } from '../../../screens/posts/FeedScreen'
 
 export default function Page() {
-  return <Soon page="feed" />
+  return <FeedScreen />
 }

@@ -1,4 +1,4 @@
-import type { AppTokens, FriendSummary, InstanceResponse, ProfileView, UnreadMessages } from '@pletyvo/types'
+import type { AppTokens, FriendSummary, InstanceResponse, Page, ProfileView, UnreadMessages } from '@pletyvo/types'
 
 /*
  * Pletyvo servers for the tests, in place of the network. One that isn't
@@ -87,7 +87,10 @@ export const profileOf = (username: string, host: string, more: Partial<ProfileV
   ...more,
 })
 
-/** What a server answers to the app as such, for someone who has just signed up as `username`. */
+/** A list with nothing in it. */
+export const none: Page<never> = { items: [], nextCursor: null }
+
+/** What a server answers to the app as such and to its first page, for someone who has just signed up as `username`. */
 const usual = (host: string, username: string): Answers => ({
   'GET /instance': instanceAt(host),
   'POST /auth/app/login': () => tokensFor(`${username} at ${host}`),
@@ -99,6 +102,10 @@ const usual = (host: string, username: string): Answers => ({
   'GET /friends/summary': { friends: 0, incoming: 0, outgoing: 0, servers: [] } satisfies FriendSummary,
   'GET /notifications/unread-count': { count: 0 },
   'GET /conversations/unread-count': { messages: 0, requests: 0, groups: 0, invitations: 0 } satisfies UnreadMessages,
+  'GET /feed': none,
+  'GET /groups/mine': none,
+  'GET /profiles/me/federation': { remoteServerCount: 0 },
+  'GET /pending-posts': { items: [] },
 })
 
 /** A Pletyvo server at `https://{host}`, whose account is `username`'s. `answers` go before the usual ones, and can change later. */

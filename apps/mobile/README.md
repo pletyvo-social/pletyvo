@@ -57,6 +57,8 @@ pnpm --filter mobile test:device ios parts    # or android
 ## Rules
 
 - Colours come from the scheme (`themed`), sizes from `src/theme/sizes.ts`. Everything has to hold at the largest text size of the phone, and everything one can press needs a name for a screen reader.
+- The app turns with the phone. Lines stay short and clear of the camera when the content of a page takes its sides from `useSides()`, as `Screen` and `PostList` do. Look at a new page once with the phone on its side.
+- A page stays where it is while others are over it. `Screen` reads it again when someone comes back to it or pulls it down: give it `refreshOrThrow()` of what the page shows, and it says so when a pull fails.
 - Where a system has its own way, use it: its sheets, questions, switches, calendar and keyboard. A file for one system is named `*.android.tsx` or `*.ios.tsx`, with a file for the other beside it.
 - Nothing in the app reports to anyone. `parts.test.ts` fails when a library for statistics, crash reports or updates over the air gets in, also as a part of another.
 - New libraries come with `pnpm exec expo install <name>`, which picks the version that fits this Expo.

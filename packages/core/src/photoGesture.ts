@@ -1,8 +1,9 @@
 /*
  * What fingers do to a picture shown whole: swipes, pulls, pinches and taps,
  * as numbers. On a phone these run on the thread that draws, so each is
- * marked as a worklet (react-native-worklets); elsewhere the mark means
- * nothing.
+ * marked as a worklet (react-native-worklets), and stands below those it
+ * calls, since a worklet takes them along as it is made; elsewhere the mark
+ * means nothing.
  */
 
 /** How far a finger moves sideways before it turns the page. */
@@ -10,6 +11,9 @@ export const SWIPE_STEP = 48
 
 /** How far down a picture is pulled before letting go closes the viewer. */
 export const PULL_TO_CLOSE = 96
+
+/** A finger that lifts at this many pixels a millisecond, or faster, flicks: that counts as a long way. */
+export const FLICK = 0.4
 
 /** Which way a drag is going, decided once it has moved a little. */
 export type DragAxis = 'x' | 'y'
@@ -30,17 +34,34 @@ export function dragAxis(dx: number, dy: number): DragAxis | null {
 /** What letting go after a drag does. */
 export type DragResult = 'next' | 'previous' | 'close' | 'none'
 
+/** Whether a drag went `way` far enough, or was flicked that way; flicked back, it didn't. */
+function wentFar(way: number, enough: number, speed: number): boolean {
+  'worklet'
+  if (speed <= -FLICK) return false
+  return way >= enough || (way > 0 && speed >= FLICK)
+}
+
 /**
  * The outcome of a drag along `axis` that ended `dx`, `dy` from where it
  * started, on picture `index` of `count`. There is no wrapping: the first
- * picture has nothing before it, the last nothing after.
+ * picture has nothing before it, the last nothing after. `speed`: how fast
+ * the finger moved along the axis as it lifted, in pixels a millisecond,
+ * where that is known.
  */
-export function dragResult(axis: DragAxis | null, dx: number, dy: number, index: number, count: number): DragResult {
+export function dragResult(
+  axis: DragAxis | null,
+  dx: number,
+  dy: number,
+  index: number,
+  count: number,
+  speed = 0,
+): DragResult {
   'worklet'
-  if (axis === 'y') return dy >= PULL_TO_CLOSE ? 'close' : 'none'
-  if (axis !== 'x' || Math.abs(dx) < SWIPE_STEP) return 'none'
-  if (dx < 0) return index < count - 1 ? 'next' : 'none'
-  return index > 0 ? 'previous' : 'none'
+  if (axis === 'y') return wentFar(dy, PULL_TO_CLOSE, speed) ? 'close' : 'none'
+  if (axis !== 'x') return 'none'
+  if (wentFar(-dx, SWIPE_STEP, -speed)) return index < count - 1 ? 'next' : 'none'
+  if (wentFar(dx, SWIPE_STEP, speed)) return index > 0 ? 'previous' : 'none'
+  return 'none'
 }
 
 /**
@@ -96,6 +117,30 @@ export type Bounds = {
 /** One tap: where and when. */
 export type Tap = { x: number; y: number; time: number }
 
+/** `value` within `min` and `max`; never -0, which reads as 0 anyway. */
+function clamp(value: number, min: number, max: number): number {
+  'worklet'
+  return Math.min(Math.max(value, min), max) + 0
+}
+
+/** `start` drawn at `scale` instead, with the point of the picture that was at `from` now at `to`. */
+function zoomAround(start: Zoom, from: Point, to: Point, scale: number): Zoom {
+  'worklet'
+  const grow = scale / start.scale
+  return { scale, x: to.x - (from.x - start.x) * grow, y: to.y - (from.y - start.y) * grow }
+}
+
+/**
+ * Keeps a zoomed picture's edges outside the frame, so no dark shows between
+ * them; along a side where it is smaller than the frame, it stays centred.
+ */
+function clampPan(zoom: Zoom, { frame, picture }: Bounds): Zoom {
+  'worklet'
+  const roomX = Math.max(0, (picture.width * zoom.scale - frame.width) / 2)
+  const roomY = Math.max(0, (picture.height * zoom.scale - frame.height) / 2)
+  return { scale: zoom.scale, x: clamp(zoom.x, -roomX, roomX), y: clamp(zoom.y, -roomY, roomY) }
+}
+
 /**
  * The zoom while two fingers pinch: the picture grows as they move apart
  * from `fromDistance` to `toDistance`, and the point that was between them
@@ -134,28 +179,4 @@ export function isDoubleTap(first: Tap | null, second: Tap): boolean {
     second.time - first.time <= DOUBLE_TAP_TIME &&
     Math.hypot(second.x - first.x, second.y - first.y) <= DOUBLE_TAP_DISTANCE
   )
-}
-
-/** `start` drawn at `scale` instead, with the point of the picture that was at `from` now at `to`. */
-function zoomAround(start: Zoom, from: Point, to: Point, scale: number): Zoom {
-  'worklet'
-  const grow = scale / start.scale
-  return { scale, x: to.x - (from.x - start.x) * grow, y: to.y - (from.y - start.y) * grow }
-}
-
-/**
- * Keeps a zoomed picture's edges outside the frame, so no dark shows between
- * them; along a side where it is smaller than the frame, it stays centred.
- */
-function clampPan(zoom: Zoom, { frame, picture }: Bounds): Zoom {
-  'worklet'
-  const roomX = Math.max(0, (picture.width * zoom.scale - frame.width) / 2)
-  const roomY = Math.max(0, (picture.height * zoom.scale - frame.height) / 2)
-  return { scale: zoom.scale, x: clamp(zoom.x, -roomX, roomX), y: clamp(zoom.y, -roomY, roomY) }
-}
-
-/** `value` within `min` and `max`; never -0, which reads as 0 anyway. */
-function clamp(value: number, min: number, max: number): number {
-  'worklet'
-  return Math.min(Math.max(value, min), max) + 0
 }

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
 import { IN_BUTTON, useStacked } from '../theme/growth'
 import { radius, space, TOUCH } from '../theme/sizes'
+import { useTheme } from '../theme/ThemeProvider'
 import { themed } from '../theme/themed'
 import { pressedStyle } from './Button'
 import { Icon, type IconName } from './Icon'
@@ -14,6 +15,7 @@ type LineProps = {
   /** Under the label. */
   hint?: string
   icon?: IconName
+  /** Of the label and the icon. */
   color?: ThemeToken
   /** After the words, or below them when the text is very large: a box, a switch, a value. */
   mark?: ReactNode
@@ -24,6 +26,7 @@ type LineProps = {
 /** The look of a line in a list. A screen reader gets its words from what the line is part of. */
 export function Line({ label, hint, icon, color = 'text', mark, end }: LineProps) {
   const styles = useStyles()
+  const { colors } = useTheme().theme
   const stacked = useStacked()
   return (
     <View style={styles.line}>
@@ -31,7 +34,7 @@ export function Line({ label, hint, icon, color = 'text', mark, end }: LineProps
       <View testID="words" style={styles.words}>
         <Text
           maxFontSizeMultiplier={IN_BUTTON}
-          style={color === 'like' ? styles.danger : undefined}
+          style={{ color: colors[color] }}
           accessibilityElementsHidden
           importantForAccessibility="no"
         >
@@ -76,11 +79,10 @@ export function Row({ name, onPress, disabled = false, role = 'button', checked,
   )
 }
 
-const useStyles = themed((color) => ({
+const useStyles = themed(() => ({
   row: { borderRadius: radius.sm },
   line: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: TOUCH, paddingVertical: space[2] },
   words: { flex: 1, gap: 2 },
   below: { alignItems: 'flex-start', marginTop: space[1] },
-  danger: { color: color.like },
   off: { opacity: 0.5 },
 }))

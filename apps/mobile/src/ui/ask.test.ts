@@ -1,6 +1,6 @@
 import { Alert, Platform } from 'react-native'
 import i18n from '../i18n'
-import { ask, useQuestions } from './ask'
+import { ask, tell, useQuestions } from './ask'
 
 const question = { title: 'Видалити допис?', body: 'Його не можна буде повернути.', confirm: 'Видалити' }
 
@@ -29,6 +29,12 @@ test('a plain go-ahead isn’t', () => {
     ['Лишитися', 'cancel'],
     ['Відкрити', 'default'],
   ])
+})
+
+test('what is only told has one button, to close it', () => {
+  void tell('Перевірена людина')
+  expect(asked[0]).toBe('Перевірена людина')
+  expect(asked[2]?.map(({ text }) => text)).toEqual(['Закрити'])
 })
 
 test('answers with the button that was pressed', async () => {

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, userEvent } from '@testing-library/react-native'
 import { useState } from 'react'
-import { StyleSheet } from 'react-native'
+import { Platform, StyleSheet } from 'react-native'
 import { phone } from '../test/phone'
 import { show } from '../test/show'
 import { Sheet } from './Sheet'
@@ -26,11 +26,28 @@ function Page({ busy }: { busy?: boolean }) {
 }
 
 beforeEach(() => closed.mockClear())
+afterEach(() => {
+  jest.restoreAllMocks()
+  phone.reset()
+})
 
 test('shows its title and what is in it while it is open', async () => {
   await show(<Page />)
   expect(screen.getByRole('header', { name: 'Нова група' })).toBeOnTheScreen()
   expect(screen.getByText('Назва')).toBeOnTheScreen()
+})
+
+test.each([
+  ['ios', true],
+  ['android', false],
+] as const)('words in it can be selected on an iPhone only: Android would mark them as it opens (%s)', async (system, can) => {
+  jest.replaceProperty(Platform, 'OS', system)
+  await show(
+    <Sheet title="Адреса" open onClose={closed}>
+      <Text selectable>https://кордон.укр</Text>
+    </Sheet>,
+  )
+  expect(screen.getByText('https://кордон.укр').props.selectable).toBe(can)
 })
 
 test("closes with Android's back button or a swipe, and says so once", async () => {
@@ -55,13 +72,19 @@ test('stays while what was asked in it is under way', async () => {
   expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
 })
 
-test('nothing in a closed one is there', async () => {
+test('costs nothing while it is closed: the system has none ready', async () => {
   await show(
     <Sheet title="Нова група" open={false} onClose={closed}>
       <Text>Назва</Text>
     </Sheet>,
   )
   expect(screen.queryByText('Назва')).toBeNull()
+  expect(phone.readySheets()).toBe(0)
+
+  await show(<Page />)
+  expect(phone.readySheets()).toBe(1)
+  await act(async () => phone.back())
+  expect(phone.readySheets()).toBe(0)
 })
 
 test('what is in it scrolls in the room that the keyboard leaves, so its title stays', async () => {
@@ -74,4 +97,13 @@ test('what is in it scrolls in the room that the keyboard leaves, so its title s
   await act(async () => phone.keyboard(260))
   expect(roomOf()).toBeLessThanOrEqual(667 - 20 - 260 - 44)
   expect(roomOf()).toBeGreaterThan(280)
+})
+
+test('on an iPhone that lies on its side, where the system gives it the whole screen, it begins at the top, in a column', async () => {
+  phone.window({ width: 402, height: 874 })
+  await show(<Page />)
+  const body = () => StyleSheet.flatten(screen.getByTestId('sheet head').parent?.props.style)
+  expect(body()).not.toHaveProperty('minHeight')
+  await act(async () => phone.window({ width: 874, height: 402, left: 62, right: 62 }))
+  expect(body()).toMatchObject({ minHeight: 402 - 40, maxWidth: 640 })
 })

@@ -1,4 +1,5 @@
-import { fireEvent, waitFor } from '@testing-library/react-native'
+import { act, fireEvent, waitFor } from '@testing-library/react-native'
+import { Platform } from 'react-native'
 import { refreshUnreadMessages } from '@pletyvo/core/messages/unread'
 import { zatyshok } from '@pletyvo/core/themes'
 import { clock, go, goBack, header, openApp, openLink, page, press, signedInBefore, tabBar } from '../test/app'
@@ -54,8 +55,27 @@ describe('the tabs', () => {
     expect(tabBar()!.label('Feed')).toBe('Feed')
 
     server.answers['GET /conversations/unread-count'] = { messages: 0, requests: 0, groups: 0, invitations: 0 }
-    await refreshUnreadMessages()
+    await act(async () => refreshUnreadMessages())
     await waitFor(() => expect(tabBar()!.badge('Messages')).toBeUndefined())
+  })
+})
+
+describe('the names of the tabs', () => {
+  it('are smaller where an older iOS has too little room for the longest', async () => {
+    const version = jest.spyOn(Platform, 'Version', 'get')
+    const sizeOn = async (system: string, width: number) => {
+      version.mockReturnValue(system)
+      // The bar is drawn anew only for another width.
+      await act(async () => phone.window({ width: width + 1 }))
+      await act(async () => phone.window({ width }))
+      return tabBar()!.textSize()
+    }
+    await signedIn()
+    expect(await sizeOn('17.5', 375)).toBe(9)
+    expect(await sizeOn('17.5', 390)).toBe(10)
+    // From iOS 26 on each name has the room that it needs.
+    expect(await sizeOn('27.3', 375)).toBe(10)
+    version.mockRestore()
   })
 })
 

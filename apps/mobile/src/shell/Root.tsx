@@ -1,5 +1,5 @@
 import type { Theme } from '@pletyvo/core/themes'
-import { DefaultTheme, Stack, ThemeProvider as RouterTheme } from 'expo-router'
+import { DefaultTheme, Stack, ThemeProvider as RouterTheme, usePathname } from 'expo-router'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { StyleSheet } from 'react-native'
@@ -48,6 +48,7 @@ function Pages() {
   const { theme } = useTheme()
   const { state, retry } = useSession()
   const bar = useBar()
+  const path = usePathname()
   const shown = useMemo(() => routerTheme(theme), [theme])
   useSplashLimit()
 
@@ -59,7 +60,19 @@ function Pages() {
       <Stack screenOptions={{ ...bar, headerShown: false }}>
         <Stack.Screen name="index" />
         <Stack.Protected guard={signedIn} redirectTo="(auth)">
-          <Stack.Screen name="(tabs)" />
+          {/* Under a photo, an iPhone goes by this page for the colour of its clock, not by the photo. */}
+          <Stack.Screen name="(tabs)" options={{ statusBarStyle: path === '/photo' ? 'light' : bar.statusBarStyle }} />
+          {/* The page under it shows through while it is pulled down. */}
+          <Stack.Screen
+            name="photo"
+            options={{
+              presentation: 'transparentModal',
+              contentStyle: { backgroundColor: 'transparent' },
+              animation: 'fade',
+              gestureEnabled: false,
+              statusBarStyle: 'light',
+            }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={!signedIn} redirectTo="(tabs)">
           <Stack.Screen name="(auth)" />

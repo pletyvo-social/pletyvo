@@ -27,6 +27,10 @@ export function TabStack() {
       <Stack.Screen name="groups" options={barOfTab(t('groupList.title'))} />
       <Stack.Screen name="messages/index" options={barOfTab(t('nav.messages'))} />
       <Stack.Screen name="me" options={barOfTab(t('nav.myPage'))} />
+      <Stack.Screen name="p/[id]" options={{ title: t('postPage.title') }} />
+      {['u/[username]', 'g/[slug]', 'persona/[name]', 'albums/[id]'].map((name) => (
+        <Stack.Screen key={name} name={name} options={{ title: '' }} />
+      ))}
       <Stack.Screen name="search" options={{ title: t('search.title') }} />
       <Stack.Screen name="notifications" options={{ title: t('notifications.title') }} />
       <Stack.Screen name="settings" options={{ title: t('settings.title') }} />

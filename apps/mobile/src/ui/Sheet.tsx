@@ -1,13 +1,14 @@
 import { BottomSheetModal } from '@expo/ui/community/bottom-sheet'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ScrollView, useWindowDimensions, View } from 'react-native'
+import { Platform, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useKeyboardState } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { space } from '../theme/sizes'
 import { themed } from '../theme/themed'
 import { IconButton } from './Button'
-import { Text } from './Text'
+import { COLUMN } from './sides'
+import { InSheet, Text } from './Text'
 
 type Props = {
   title: string
@@ -29,26 +30,31 @@ const EDGES = 40
 /**
  * The phone's own sheet, in place of the web app's dialogs. It stays where it
  * is written, open or not: taken away while open, it would vanish at once.
+ * A closed one is nothing at all, so each post of a list may have its own.
  */
 export function Sheet({ title, open, onClose, busy = false, tall = false, onClosed, children }: Props) {
   const { t } = useTranslation()
   const styles = useStyles()
-  const { height } = useWindowDimensions()
-  const { top } = useSafeAreaInsets()
+  const { width, height } = useWindowDimensions()
+  const { top, bottom } = useSafeAreaInsets()
   const keyboard = useKeyboardState((state) => state.height)
   const [head, setHead] = useState(0)
   const sheet = useRef<BottomSheetModal>(null)
-  /** What is in it stays while it slides away. */
+  /** From its first opening until it has slid away. */
   const [there, setThere] = useState(open)
   if (open && !there) setThere(true)
   /** What is left for it above the keyboard: without a limit the title and the cross would leave the screen. */
   const room = Math.min(height * 0.75, height - top - keyboard - head - EDGES)
+  /** On its side an iPhone gives each sheet the whole screen, and would show what is in it in the middle. */
+  const whole = Platform.OS === 'ios' && width > height && { minHeight: height - top - bottom - EDGES }
 
   useEffect(() => {
     if (open) sheet.current?.present()
     else sheet.current?.dismiss()
   }, [open])
 
+  if (!there) return null
+  const content = <InSheet value={true}>{children}</InSheet>
   return (
     <BottomSheetModal
       ref={sheet}
@@ -61,35 +67,34 @@ export function Sheet({ title, open, onClose, busy = false, tall = false, onClos
         onClosed?.()
       }}
     >
-      {there && (
-        <View style={tall ? styles.tall : undefined}>
-          <View testID="sheet head" style={styles.head} onLayout={({ nativeEvent }) => setHead(nativeEvent.layout.height)}>
-            <Text size="title" weight="bold" accessibilityRole="header" style={styles.title}>
-              {title}
-            </Text>
-            <IconButton icon="close" label={t('photo.close')} disabled={busy} onPress={onClose} />
-          </View>
-          {tall ? (
-            <View style={styles.tall}>{children}</View>
-          ) : (
-            <ScrollView
-              testID="sheet"
-              style={{ maxHeight: room }}
-              contentContainerStyle={styles.content}
-              keyboardShouldPersistTaps="handled"
-              alwaysBounceVertical={false}
-            >
-              {children}
-            </ScrollView>
-          )}
+      <View style={[styles.column, tall ? styles.tall : whole]}>
+        <View testID="sheet head" style={styles.head} onLayout={({ nativeEvent }) => setHead(nativeEvent.layout.height)}>
+          <Text size="title" weight="bold" accessibilityRole="header" style={styles.title}>
+            {title}
+          </Text>
+          <IconButton icon="close" label={t('photo.close')} disabled={busy} onPress={onClose} />
         </View>
-      )}
+        {tall ? (
+          <View style={styles.tall}>{content}</View>
+        ) : (
+          <ScrollView
+            testID="sheet"
+            style={{ maxHeight: room }}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            alwaysBounceVertical={false}
+          >
+            {content}
+          </ScrollView>
+        )}
+      </View>
     </BottomSheetModal>
   )
 }
 
 const useStyles = themed((color) => ({
   ground: { backgroundColor: color.surface },
+  column: { width: '100%', maxWidth: COLUMN, alignSelf: 'center' },
   tall: { flex: 1 },
   head: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingLeft: space[4], paddingRight: space[1] },
   title: { flex: 1 },

@@ -1,7 +1,17 @@
 import type { BottomSheetProps } from '@expo/ui/community/bottom-sheet'
 import type { HcaptchaProps } from '@hcaptcha/react-native-hcaptcha/Hcaptcha'
 import type { SecureStoreOptions } from 'expo-secure-store'
-import { Alert, type AlertButton, Dimensions, Linking } from 'react-native'
+import type { VideoPlayer, VideoSource, VideoViewProps } from 'expo-video'
+import {
+  Alert,
+  type AlertButton,
+  AppState,
+  type AppStateStatus,
+  Dimensions,
+  Linking,
+  type MeasureInWindowOnSuccessCallback,
+  View,
+} from 'react-native'
 import type { IKeyboardState } from 'react-native-keyboard-controller'
 
 /*
@@ -15,19 +25,29 @@ const mockSecrets = new Map<string, string>()
 const mockSettings = new Map<string, string>()
 /** How each secret was asked for. */
 const mockAsked: (SecureStoreOptions | undefined)[] = []
-const mockState = { locked: false, full: false, languages: ['uk'], keyboard: 0, top: 0, splash: true }
+const mockState = { locked: false, full: false, languages: ['uk'], keyboard: 0, top: 0, left: 0, right: 0, splash: true, copied: null as string | null, scrolled: 0 }
+/** What the phone can't do at the moment. */
+const mockBroken = new Set<'clipboard' | 'downloads'>()
 /** Told when the keyboard opens or closes. */
 const mockWatching = new Set<() => void>()
 /** The sheets on the screen, the top one last. */
 const mockSheets: { back: () => void }[] = []
+/** The sheets that the system keeps ready, open or not. */
+const mockReady = new Set<object>()
 /** What each captcha on the screen was asked for. */
 const mockCaptchas = new Set<HcaptchaProps>()
 /** The caches of pictures that were emptied. */
 const mockCleared: string[] = []
+/** What was handed to the system's sheet for sharing: each file's name, and what is in it. */
+const mockShared: { name: string; content: string }[] = []
+/** The videos on the screen, with the views that show them. */
+const mockVideos = new Map<VideoPlayer, { address: string; props: Partial<VideoViewProps> }>()
 /** The iPhone's questions without an answer yet. */
 const questions: { title: string; body: string; buttons: AlertButton[] }[] = []
 /** The addresses that went to the browser. */
 const opened: string[] = []
+/** Told when the app goes to the back or comes to the front. */
+const watchingApp = new Set<(state: AppStateStatus) => void>()
 
 jest.mock('expo-secure-store', () => {
   const answer = async <T>(options: SecureStoreOptions | undefined, work: () => T) => {
@@ -81,6 +101,16 @@ jest.mock('expo-file-system', () => {
     }
   }
   class File extends Entry {
+    get name() {
+      return path.basename(this.path)
+    }
+    /** What an address gives is the address itself. */
+    static async downloadFileAsync(address: string, to: File) {
+      await Promise.resolve()
+      if (mockBroken.has('downloads')) throw new Error('Unable to download a file')
+      to.writeSync(address)
+      return to
+    }
     writeSync(content: string | Uint8Array) {
       fs.writeFileSync(this.path, content)
     }
@@ -113,6 +143,11 @@ jest.mock('@expo/ui/community/bottom-sheet', () => {
     }
     useImperativeHandle(ref, () => ({ present: () => setOpen(true), dismiss }) as never)
     useEffect(() => {
+      const ready = {}
+      mockReady.add(ready)
+      return () => void mockReady.delete(ready)
+    }, [])
+    useEffect(() => {
       if (!open) return
       const sheet = { back: () => enablePanDownToClose && dismiss() }
       mockSheets.push(sheet)
@@ -144,7 +179,7 @@ jest.mock('react-native-keyboard-controller', () => {
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
-  useSafeAreaInsets: () => ({ top: mockState.top, bottom: 0, left: 0, right: 0 }),
+  useSafeAreaInsets: () => ({ top: mockState.top, bottom: 0, left: mockState.left, right: mockState.right }),
 }))
 
 // A page of hCaptcha's in a web view. It gives a token, or says what came of it.
@@ -169,6 +204,50 @@ jest.mock('expo-image', () => {
   return real
 })
 
+jest.mock('expo-clipboard', () => ({
+  setStringAsync: async (text: string) => {
+    if (mockBroken.has('clipboard')) throw new Error('The clipboard is not available')
+    mockState.copied = text
+    return true
+  },
+}))
+
+jest.mock('expo-sharing', () => {
+  const fs = jest.requireActual<typeof import('node:fs')>('node:fs')
+  const path = jest.requireActual<typeof import('node:path')>('node:path')
+  return {
+    shareAsync: async (uri: string) => {
+      const file = uri.replace(/^file:\/\//, '')
+      mockShared.push({ name: path.basename(file), content: fs.readFileSync(file, 'utf8') })
+    },
+  }
+})
+
+// Expo's own stand-in for the native player, with the views that show it.
+jest.mock('expo-video', () => {
+  const real = jest.requireActual<typeof import('expo-video')>('expo-video')
+  const { createElement, useEffect } = jest.requireActual<typeof import('react')>('react')
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native')
+  const addressOf = (source: VideoSource) => String(typeof source === 'object' && source !== null ? source.uri : source)
+
+  function useVideoPlayer(source: VideoSource, setup?: (player: VideoPlayer) => void) {
+    const player = real.useVideoPlayer(source, setup)
+    useEffect(() => {
+      mockVideos.set(player, { address: addressOf(source), props: mockVideos.get(player)?.props ?? {} })
+      return () => void mockVideos.delete(player)
+    }, [player, source])
+    return player
+  }
+  function VideoView({ player, ...props }: VideoViewProps) {
+    useEffect(() => {
+      const video = player && mockVideos.get(player)
+      if (video) video.props = props
+    })
+    return createElement(View, { testID: 'video', ...props } as object)
+  }
+  return { ...real, useVideoPlayer, VideoView }
+})
+
 jest.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: async () => true,
   setOptions: () => undefined,
@@ -177,8 +256,18 @@ jest.mock('expo-splash-screen', () => ({
   },
 }))
 
+// Where a view is, for what asks: all are at one place, which scrolls.
+Object.assign((View as unknown as { prototype: object }).prototype, {
+  measureInWindow: (tell: MeasureInWindowOnSuccessCallback) => tell(0, 100 - mockState.scrolled, 300, 200),
+})
+
 Alert.alert = (title, body, buttons) => void questions.push({ title: title ?? '', body: body ?? '', buttons: buttons ?? [] })
 Linking.openURL = async (address) => void opened.push(address)
+AppState.addEventListener = (type, listener) => {
+  const heard = listener as (state: AppStateStatus) => void
+  if (type === 'change') watchingApp.add(heard)
+  return { remove: () => void watchingApp.delete(heard) } as ReturnType<typeof AppState.addEventListener>
+}
 
 // Jest leaves the app's settings empty where they are made by a program.
 jest.mock('expo-constants', () => {
@@ -187,10 +276,20 @@ jest.mock('expo-constants', () => {
   return { __esModule: true, default: Object.create(constants, { expoConfig: { value: config() } }) }
 })
 
+/** The player of the video with this address. */
+function playerOf(address: string) {
+  const player = [...mockVideos.keys()].find((each) => mockVideos.get(each)?.address === address)
+  if (!player) throw new Error(`No player has ${address}`)
+  return player
+}
+
 /** Does what the phone does outside of React, and waits for what comes of it on the screen. */
 const tell = (happens: () => void) =>
   // Not loaded with the phone: most tests need none of it.
   (require('@testing-library/react-native') as typeof import('@testing-library/react-native')).act(async () => happens())
+
+/** The window as Jest has it at the start. */
+const upright = Dimensions.get('window')
 
 export const phone = {
   secrets: mockSecrets,
@@ -212,9 +311,27 @@ export const phone = {
   back() {
     mockSheets.at(-1)?.back()
   },
-  /** The size of its screen, of the system's bar at its top, and of the text that is set in it. */
-  window({ top = mockState.top, ...size }: { height?: number; width?: number; fontScale?: number; top?: number }) {
-    mockState.top = top
+  /** The app goes to the back, comes to the front, or something of the system's is over it. */
+  puts: (state: 'background' | 'active' | 'inactive') =>
+    tell(() => {
+      AppState.currentState = state
+      for (const heard of [...watchingApp]) heard(state)
+    }),
+  /** The size of its screen, of what the system or the camera takes at its edges, and of the text that is set in it. */
+  window({
+    top = mockState.top,
+    left = mockState.left,
+    right = mockState.right,
+    ...size
+  }: {
+    height?: number
+    width?: number
+    fontScale?: number
+    top?: number
+    left?: number
+    right?: number
+  }) {
+    Object.assign(mockState, { top, left, right })
     const window = { ...Dimensions.get('window'), ...size }
     Dimensions.set({ window, screen: window })
   },
@@ -225,6 +342,8 @@ export const phone = {
   },
   /** How many sheets are open. */
   sheets: () => mockSheets.length,
+  /** How many the system keeps ready, open or not. */
+  readySheets: () => mockReady.size,
   /** What the iPhone asks at the moment. */
   question: () => questions[0] && { title: questions[0].title, body: questions[0].body },
   /** Presses this button of the question. */
@@ -252,14 +371,47 @@ export const phone = {
   cleared: () => [...mockCleared],
   /** The addresses that went to the browser. */
   opened: () => [...opened],
+  /** What was copied last. */
+  copied: () => mockState.copied,
+  /** What was handed to the system's sheet for sharing. */
+  shared: () => [...mockShared],
+  /** From now on the phone can't do this. */
+  breaks: (part: 'clipboard' | 'downloads') => void mockBroken.add(part),
+  /** And can again. */
+  mends: () => mockBroken.clear(),
+  /** Everything on the screen moves up by this much. */
+  scroll(by: number) {
+    mockState.scrolled = by
+  },
+  /** The videos on the screen that have a player. */
+  videos: () => [...mockVideos].map(([player, { address }]) => ({ address, playing: player.playing })),
+  /** Presses the system's own button on the video with this address. */
+  press: (button: 'play' | 'pause', address: string) => tell(() => playerOf(address)[button]()),
+  /** How far the video with this address has been played, in seconds. */
+  playedTo: (address: string) => playerOf(address).currentTime,
+  /** It is played up to here. */
+  playsTo: (address: string, seconds: number) => void (playerOf(address).currentTime = seconds),
+  /** The video with this address comes to its end, and stands there. */
+  ends: (address: string) =>
+    tell(() => {
+      const player = playerOf(address)
+      player.currentTime = 67
+      player.pause()
+      player.emit('playToEnd')
+    }),
   /** As it comes from the shop. */
   reset() {
     mockSecrets.clear()
     mockSettings.clear()
-    for (const list of [mockAsked, mockCleared, questions, opened]) list.length = 0
+    mockBroken.clear()
+    for (const list of [mockAsked, mockCleared, mockShared, questions, opened]) list.length = 0
     mockState.locked = false
     mockState.full = false
     mockState.languages = ['uk']
     mockState.splash = true
+    mockState.copied = null
+    mockState.scrolled = 0
+    AppState.currentState = 'active'
+    phone.window({ ...upright, top: 0, left: 0, right: 0 })
   },
 }

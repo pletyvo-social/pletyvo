@@ -8,7 +8,9 @@ import { renderRouter } from 'expo-router/testing-library'
 import '../device/platform'
 import { chooseServer, currentServer } from '../device/settings'
 import i18n from '../i18n'
+import { arrive } from './links'
 import { phone } from './phone'
+import { pullCircle } from './show'
 
 /* The whole app in a test, on the phone of phone.ts and with the servers of server.ts. */
 
@@ -17,14 +19,6 @@ type Part = Parameters<typeof within>[0]
 const FIRST_SERVER = currentServer()
 /** The app asked for words that there are none for. */
 const missing = new Set<string>()
-/** Told of each link that comes while the app runs. */
-let heard: (link: { url: string }) => unknown = () => undefined
-
-// The router's test tools leave out the links that come while the app runs.
-jest.requireMock<{ addEventListener: unknown }>('expo-linking').addEventListener = (_: string, listener: typeof heard) => {
-  heard = listener
-  return { remove: () => undefined }
-}
 
 /** What the phone keeps of someone who signed in some time ago. */
 export function signedInBefore(): void {
@@ -67,7 +61,7 @@ export async function startApp({ link = '/', language = 'en' }: Start = {}) {
 }
 
 /** A link from another app, while this one runs. */
-export const openLink = (url: string) => act(async () => heard({ url }))
+export const openLink = (url: string) => act(async () => arrive(url))
 
 export const go = (path: string) => act(async () => router.push(path as Href))
 export const goBack = () => act(async () => router.back())
@@ -88,7 +82,8 @@ function top(): { page: Part; header: Part | null } {
   const look = (part: Part) => {
     const parts = children(part)
     if (part.type === 'RNSScreenStack') {
-      const last = parts.findLast(({ type }) => type === 'RNSScreen')
+      // A page over another one that still shows is of a type of its own.
+      const last = parts.findLast(({ type }) => type === 'RNSScreen' || type === 'RNSModalScreen')
       if (!last) return
       found.page = last
       look(last)
@@ -108,6 +103,9 @@ function top(): { page: Part; header: Part | null } {
 /** The page in view, with what is in it: or the sheet over it, since nothing behind that can be reached. */
 export const page = () => within(screen.queryAllByTestId('open sheet').at(-1) ?? top().page)
 
+/** Pulls the page in view down with a finger, to have it read again. */
+export const pull = () => act(async () => pullCircle(top().page).onRefresh?.())
+
 /** The system's bar above the page in view: its title, and its buttons. */
 export function header() {
   const { header: found } = top()
@@ -115,8 +113,23 @@ export function header() {
   return { title: found.props.title as string | undefined, ...within(found) }
 }
 
-/** The colour of the phone's clock above the page in view. */
-export const clock = () => top().page.props.statusBarStyle as 'light' | 'dark' | 'auto' | undefined
+/**
+ * The colour of the phone's clock, as an iPhone finds it (react-native-screens,
+ * `findChildVCForConfigAndTrait`): it goes down the stacks, but not into the
+ * tabs, and asks the page under one that lets it show.
+ */
+export function clock() {
+  const [stack] = screen.root?.queryAll(({ type }) => type === 'RNSScreenStack') ?? []
+  let color: 'light' | 'dark' | 'auto' | undefined
+  const look = (part: Part) => {
+    if (isTabs(part)) return
+    const page = part.type === 'RNSScreenStack' && children(part).findLast(({ type }) => type === 'RNSScreen')
+    if (page) color = page.props.statusBarStyle
+    children(page || part).forEach(look)
+  }
+  if (stack) look(stack)
+  return color
+}
 
 /** The system's bar with the tabs, or null while there is none. */
 export function tabBar() {
@@ -133,6 +146,8 @@ export function tabBar() {
     /** What a screen reader says of it. */
     label: (name: string) => named(name).tabBarItemAccessibilityLabel as string | undefined,
     badge: (name: string) => named(name).badgeValue as string | undefined,
+    /** Of the names under the icons on an iPhone. */
+    textSize: () => tabs[0]?.props.standardAppearance.stacked.normal.tabBarItemTitleFontSize as number,
     press: (name: string) =>
       fireEvent(host, 'tabSelected', {
         nativeEvent: {

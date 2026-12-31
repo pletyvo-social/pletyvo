@@ -3,8 +3,9 @@ import { phone } from '../test/phone'
 import { show } from '../test/show'
 import { Icon } from './Icon'
 
+const size = () => screen.root?.queryAll(({ type }) => type === 'RNSVGSvgView')[0].props.bbWidth
+
 test('grows with the text, though less at the largest sizes', async () => {
-  const size = () => screen.root?.props.width ?? screen.root?.props.bbWidth
   phone.window({ fontScale: 1 })
   await show(<Icon name="heart" size={20} />)
   expect(size()).toBe(20)
@@ -19,5 +20,5 @@ test('grows with the text, though less at the largest sizes', async () => {
 test('grows no more than its place allows', async () => {
   phone.window({ fontScale: 3.1 })
   await show(<Icon name="bell" size={20} most={1.25} />)
-  expect(screen.root?.props.width ?? screen.root?.props.bbWidth).toBe(25)
+  expect(size()).toBe(25)
 })

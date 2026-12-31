@@ -10,22 +10,25 @@ type Props = {
   name: IconName
   size?: number
   color?: ThemeToken
+  /** A colour that is none of the scheme's: over a photo. */
+  ink?: string
   filled?: boolean
   /** How many times larger it may grow with the text, where its place stays as it is. */
   most?: number
 }
 
 /** The web app's icons, as lines in a colour of the scheme, growing with the text. Decoration: what they stand for is said beside them. */
-export function Icon({ name, size = 22, color = 'text', filled = false, most = Infinity }: Props) {
-  const ink = useTheme().theme.colors[color]
+export function Icon({ name, size = 22, color = 'text', ink, filled = false, most = Infinity }: Props) {
+  const { colors } = useTheme().theme
+  const line = ink ?? colors[color]
   const side = size * Math.min(useGrowth(), most)
   return (
     <Svg
       width={side}
       height={side}
       viewBox="0 0 24 24"
-      fill={filled ? ink : 'none'}
-      stroke={ink}
+      fill={filled ? line : 'none'}
+      stroke={line}
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"

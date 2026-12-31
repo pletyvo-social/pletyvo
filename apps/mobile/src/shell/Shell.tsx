@@ -48,10 +48,15 @@ const icons: Record<Tab, number> = {
  * keep one size, as the bar does, whatever the text size in the phone is. On
  * Android that size is the web app's; an iPhone has its own, which iOS 17
  * needs to be told, or it cuts the longest name short at the largest text.
+ * Before iOS 26 all five have equal room, which at 10 points is too little
+ * for that name on the narrowest screens.
  */
 function useNameStyle() {
   const { width, fontScale } = useWindowDimensions()
-  if (Platform.OS === 'ios') return { fontSize: 10, fontWeight: '500' } as const
+  if (Platform.OS === 'ios') {
+    const tight = width < 390 && Number.parseInt(Platform.Version, 10) < 26
+    return { fontSize: tight ? 9 : 10, fontWeight: '500' } as const
+  }
   return { fontSize: (width < 375 ? 10 : 11) / fontScale }
 }
 
