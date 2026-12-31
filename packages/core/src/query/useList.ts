@@ -50,10 +50,19 @@ type Source<T> = {
 const NONE: ReadonlySet<string> = new Set()
 let starts = 0
 
-const restOf = ({ nextCursor }: Page<unknown>) => ({
+/** What a list that ends with this page has after it. */
+export const restOf = ({ nextCursor }: Page<unknown>) => ({
   cursor: nextCursor,
   more: nextCursor ? ('idle' as const) : ('done' as const),
   moreError: undefined,
+})
+
+/** The list starting over from this page, which is read already. */
+export const startedOver = <T>(list: ListCopy<T>, page: Page<T>): ListCopy<T> => ({
+  ...list,
+  items: page.items,
+  ...restOf(page),
+  start: ++starts,
 })
 
 /**

@@ -113,6 +113,74 @@ describe('usePosts', () => {
     expect(server.asked).toEqual(['GET /feed?limit=20', 'GET /feed?limit=20&cursor=a'])
   })
 
+  it('drops a post on refresh() that is gone from where it belongs', async () => {
+    await threePages()
+    await refreshed(() => server.answer('/feed?limit=20', page(['g', 'f', 'd'], 'd')))
+    expect(shown()).toEqual(['g', 'f', 'd', 'c', 'b', 'a'])
+    // Also when all of them are, and nothing older is left.
+    await refreshed(() => server.answer('/feed?limit=20', page(['d'])))
+    expect(shown()).toEqual(['d'])
+    expect(stream.more).toBe('done')
+  })
+
+  it('starts over on refresh() once more has come than a page holds: nothing is left out in between', async () => {
+    await threePages()
+    const { start } = stream
+    const fresh = await refreshed(() => server.answer('/feed?limit=20', page(['z', 'y'], 'y')))
+    expect(fresh).toEqual(['z', 'y'])
+    expect(shown()).toEqual(['z', 'y'])
+    expect(stream.start).not.toBe(start)
+    act(() => stream.loadMore())
+    expect(server.asked).toEqual(['GET /feed?limit=20', 'GET /feed?limit=20&cursor=y'])
+    await server.answer('/feed?limit=20&cursor=y', page(['x', 'f'], 'f'))
+    expect(shown()).toEqual(['z', 'y', 'x', 'f'])
+  })
+
+  it('goes on after refresh() from the page that was read, when that reaches further than what was shown', async () => {
+    open('/feed')
+    await server.answer('/feed?limit=20', page(['c', 'b'], 'b'))
+    const { start } = stream
+    await refreshed(() => server.answer('/feed?limit=20', page(['b', 'a'], 'a')))
+    expect(shown()).toEqual(['b', 'a'])
+    expect(stream.start).toBe(start)
+    act(() => stream.loadMore())
+    expect(server.asked.at(-1)).toBe('GET /feed?limit=20&cursor=a')
+  })
+
+  it('keeps the older posts that came while refresh() read', async () => {
+    open('/feed')
+    await server.answer('/feed?limit=20', page(['d', 'c'], 'c'))
+    act(() => stream.loadMore())
+    await refreshed(async () => {
+      await server.answer('/feed?limit=20&cursor=c', page(['b', 'a'], 'a'))
+      await server.answer('/feed?limit=20', page(['e', 'd'], 'd'))
+    })
+    expect(shown()).toEqual(['e', 'd', 'c', 'b', 'a'])
+  })
+
+  it('goes on loading the older posts when refresh() is done first', async () => {
+    open('/feed')
+    await server.answer('/feed?limit=20', page(['d', 'c'], 'c'))
+    act(() => stream.loadMore())
+    await refreshed(() => server.answer('/feed?limit=20', page(['d', 'c'], 'c')))
+    expect(stream.more).toBe('loading')
+    await server.answer('/feed?limit=20&cursor=c', page(['b', 'a'], 'a'))
+    expect(shown()).toEqual(['d', 'c', 'b', 'a'])
+    expect(stream.more).toBe('idle')
+  })
+
+  it('puts a post on refresh() where it belongs once someone else has unpinned it', async () => {
+    open('/walls/g1/posts', true)
+    await server.answer('/walls/g1/posts?limit=20', { items: [on('c', 'g1', true), on('e', 'g1'), on('d', 'g1')], nextCursor: 'd' })
+    act(() => stream.loadMore())
+    await server.answer('/walls/g1/posts?limit=20&cursor=d', { items: [on('b', 'g1'), on('a', 'g1')], nextCursor: null })
+    expect(shown()).toEqual(['c', 'e', 'd', 'b', 'a'])
+    await refreshed(() =>
+      server.answer('/walls/g1/posts?limit=20', { items: [on('a', 'g1', true), on('e', 'g1'), on('d', 'g1')], nextCursor: 'd' }),
+    )
+    expect(shown()).toEqual(['a', 'e', 'd', 'c', 'b'])
+  })
+
   it('shows the posts throughout a refresh(), also one that fails', async () => {
     await threePages()
     const fresh = await refreshed(async () => {
@@ -149,7 +217,18 @@ describe('usePosts', () => {
       act(() => stream.add(post('c')))
       await server.answer('/feed?limit=20', page(['b', 'a']))
     })
-    expect(shown().sort()).toEqual(['a', 'b', 'c'])
+    expect(shown()).toEqual(['c', 'b', 'a'])
+  })
+
+  it('keeps it below the pinned post of a group’s wall', async () => {
+    open('/walls/g1/posts', true)
+    await server.answer('/walls/g1/posts?limit=20', { items: [on('a', 'g1', true), on('b', 'g1')], nextCursor: null })
+    await refreshed(async () => {
+      act(() => stream.add(on('c', 'g1')))
+      act(() => stream.add(on('d', 'g1')))
+      await server.answer('/walls/g1/posts?limit=20', { items: [on('a', 'g1', true), on('b', 'g1')], nextCursor: null })
+    })
+    expect(shown()).toEqual(['a', 'd', 'c', 'b'])
   })
 
   it('doesn’t bring back a post deleted while refresh() reads', async () => {

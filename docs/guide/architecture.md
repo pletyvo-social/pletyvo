@@ -284,7 +284,7 @@ What the web app does beside showing its pages is in packages, so that a phone a
 
 - Each sign-in has a query client of its own, and every key starts with the server's address. What was read for one account never shows for another.
 - Nothing is read again by itself: not when the app comes back into view, not back online, not after a failure. A screen reads what it shows as it opens. After that, what the person does and the events of the live stream change the copy.
-- A list is one query, with pages of our own. Refreshing the feed or a wall reads the first page and keeps the older posts. TanStack's `useInfiniteQuery` would read every page again, and would lose a change made while a page loads.
+- A list is one query, with pages of our own. Refreshing the feed or a wall reads the first page and keeps the older posts. When so many are new that some may be missing between the two, the list starts over from that page. TanStack's `useInfiniteQuery` would read every page again, and would lose a change made while a page loads.
 - A write is a plain call to the API, which then changes the loaded copy.
 - Decrypted text is never in a query. A conversation keeps it in its own state, in memory only.
 
