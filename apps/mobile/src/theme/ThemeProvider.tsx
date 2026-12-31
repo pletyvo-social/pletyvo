@@ -5,6 +5,7 @@ import { setBackgroundColorAsync } from 'expo-system-ui'
 import { createContext, type ReactNode, use, useCallback, useLayoutEffect, useState } from 'react'
 import { Appearance } from 'react-native'
 import { settings } from '../device/settings'
+import { clockStyle } from './clock'
 
 const ThemeContext = createContext<ShownTheme | null>(null)
 
@@ -27,7 +28,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   return (
     <ThemeContext value={{ theme, setTheme }}>
-      <StatusBar style="auto" />
+      <StatusBar style={clockStyle(theme)} />
       {children}
     </ThemeContext>
   )

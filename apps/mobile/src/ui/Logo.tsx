@@ -18,8 +18,14 @@ export const wordmarks = {
   },
 } as const
 
-/** `height` is that of the Cyrillic letters; the Latin ones match them, with their tails below and above. */
-export function Logo({ height = 22 }: { height?: number }) {
+type Props = {
+  /** That of the Cyrillic letters; the Latin ones match them, with their tails below and above. */
+  height?: number
+  /** The page's own name, where this drawing stands in place of it: a screen reader says that. */
+  page?: string
+}
+
+export function Logo({ height = 22, page }: Props) {
   const { t, i18n } = useTranslation()
   const { colors } = useTheme().theme
   const cyrillic = i18n.resolvedLanguage === 'uk'
@@ -28,8 +34,8 @@ export function Logo({ height = 22 }: { height?: number }) {
   return (
     <Svg
       accessible
-      accessibilityRole="image"
-      accessibilityLabel={t('app.name')}
+      accessibilityRole={page ? 'header' : 'image'}
+      accessibilityLabel={page ?? t('app.name')}
       viewBox={box.join(' ')}
       width={box[2] * scale}
       height={box[3] * scale}

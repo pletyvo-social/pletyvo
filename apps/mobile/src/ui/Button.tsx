@@ -9,6 +9,7 @@ import {
   StyleSheet,
   type ViewStyle,
 } from 'react-native'
+import { IN_BUTTON } from '../theme/growth'
 import { radius, space, TOUCH } from '../theme/sizes'
 import { useTheme } from '../theme/ThemeProvider'
 import { themed } from '../theme/themed'
@@ -28,6 +29,8 @@ const looks = {
   secondary: { text: 'text', ink: 'text' },
   /** What can't be undone. */
   danger: { text: 'surface', ink: 'surface' },
+  /** Beside something that matters more: only its words, as a link. */
+  quiet: { text: 'link', ink: 'link' },
 } as const satisfies Record<string, { text: string; ink: ThemeToken }>
 
 type ButtonProps = Common & {
@@ -53,7 +56,13 @@ export function Button({ children, variant = 'primary', size = 'md', icon, busy 
       {...rest}
     >
       {busy ? <ActivityIndicator size="small" color={colors[ink]} /> : icon && <Icon name={icon} size={18} color={ink} />}
-      <Text size={size === 'sm' ? 'small' : 'body'} weight={variant === 'secondary' ? 'medium' : 'strong'} tone={text} style={styles.label}>
+      <Text
+        size={size === 'sm' ? 'small' : 'body'}
+        weight={variant === 'secondary' ? 'medium' : 'strong'}
+        tone={text}
+        maxFontSizeMultiplier={IN_BUTTON}
+        style={styles.label}
+      >
         {children}
       </Text>
     </Pressable>
@@ -67,10 +76,11 @@ type IconButtonProps = Common & {
   size?: number
   color?: ThemeToken
   filled?: boolean
+  most?: number
 }
 
 /** An icon that is a button by itself, with room for a finger around it. */
-export function IconButton({ icon, label, size = 22, color = 'text', filled, disabled = false, style, ...rest }: IconButtonProps) {
+export function IconButton({ icon, label, size = 22, color = 'text', filled, most, disabled = false, style, ...rest }: IconButtonProps) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -80,7 +90,7 @@ export function IconButton({ icon, label, size = 22, color = 'text', filled, dis
       style={({ pressed }) => [iconButton, pressed && pressedStyle, disabled && iconOff, style]}
       {...rest}
     >
-      <Icon name={icon} size={size} color={color} filled={filled} />
+      <Icon name={icon} size={size} color={color} filled={filled} most={most} />
     </Pressable>
   )
 }
@@ -110,6 +120,7 @@ const useStyles = themed((color) => ({
   primary: { backgroundColor: color.primary, borderColor: color.primary },
   secondary: { backgroundColor: color.surface, borderColor: color.border },
   danger: { backgroundColor: color.like, borderColor: color.like },
+  quiet: { backgroundColor: 'transparent', borderColor: 'transparent' },
   off: { opacity: 0.6 },
   label: { flexShrink: 1, textAlign: 'center' },
 }))

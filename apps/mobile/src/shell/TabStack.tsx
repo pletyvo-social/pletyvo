@@ -1,0 +1,39 @@
+import { useMyProfile } from '@pletyvo/core/myProfile'
+import { Stack, useIsFocused } from 'expo-router'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Logo } from '../ui/Logo'
+import { useBar } from './bar'
+import { barOfTab } from './Header'
+
+/**
+ * The pages of one tab, one on top of the other. The system's bar makes all
+ * five at the start: a tab's pages wait until someone looks at it, so that
+ * they don't all ask the server at once.
+ */
+export function TabStack() {
+  const { t } = useTranslation()
+  const bar = useBar()
+  const { profile } = useMyProfile()
+  const focused = useIsFocused()
+  const [looked, setLooked] = useState(focused)
+  if (focused && !looked) setLooked(true)
+  if (!looked) return null
+
+  return (
+    <Stack screenOptions={bar}>
+      <Stack.Screen name="feed" options={barOfTab(t('nav.feed'), <Logo page={t('nav.feed')} />)} />
+      <Stack.Screen name="friends" options={barOfTab(t('friends.title'))} />
+      <Stack.Screen name="groups" options={barOfTab(t('groupList.title'))} />
+      <Stack.Screen name="messages/index" options={barOfTab(t('nav.messages'))} />
+      <Stack.Screen name="me" options={barOfTab(t('nav.myPage'))} />
+      <Stack.Screen name="search" options={{ title: t('search.title') }} />
+      <Stack.Screen name="notifications" options={{ title: t('notifications.title') }} />
+      <Stack.Screen name="settings" options={{ title: t('settings.title') }} />
+      {/* Administrators only. A guide for the app: the server refuses anyone else. */}
+      <Stack.Protected guard={profile.admin}>
+        <Stack.Screen name="moderation/index" options={{ title: t('moderation.title') }} />
+      </Stack.Protected>
+    </Stack>
+  )
+}

@@ -1,6 +1,7 @@
 import type { ThemeToken } from '@pletyvo/core/themes'
 import { createContext, use, useEffect } from 'react'
 import { AccessibilityInfo, Platform, Text as NativeText, type TextProps, type TextStyle } from 'react-native'
+import { inHeading } from '../theme/growth'
 import { textSizes } from '../theme/sizes'
 import { useTheme } from '../theme/ThemeProvider'
 
@@ -38,7 +39,11 @@ export function Text({ size, weight, tone, style, ...rest }: Props) {
   }
   return (
     <InText value={true}>
-      <NativeText style={[own, style]} {...rest} />
+      <NativeText
+        style={[own, style]}
+        maxFontSizeMultiplier={size === 'heading' || size === 'big' ? inHeading[size] : undefined}
+        {...rest}
+      />
     </InText>
   )
 }

@@ -1,6 +1,6 @@
 import { zatyshok, zharyna } from '@pletyvo/core/themes'
-import { render, screen, userEvent } from '@testing-library/react-native'
-import { Appearance, Text } from 'react-native'
+import { render, screen, userEvent, waitFor } from '@testing-library/react-native'
+import { Appearance, NativeModules, Text, useColorScheme } from 'react-native'
 import { phone } from '../test/phone'
 import { themed } from './themed'
 import { ThemeProvider, useTheme } from './ThemeProvider'
@@ -43,4 +43,13 @@ test("the phone's own parts follow: its keyboard, its questions, its calendar", 
   expect(follow).toHaveBeenLastCalledWith('light')
   await userEvent.press(screen.getByText('zatyshok'))
   expect(follow).toHaveBeenLastCalledWith('dark')
+})
+
+test("the clock at the top can be read in the shown scheme, whatever the phone's own mode", async () => {
+  jest.mocked(useColorScheme).mockReturnValue('dark')
+  const words = jest.mocked(NativeModules.StatusBarManager.setStyle)
+  await start()
+  await waitFor(() => expect(words.mock.lastCall?.[0]).toBe('dark-content'))
+  await userEvent.press(screen.getByText('zatyshok'))
+  await waitFor(() => expect(words.mock.lastCall?.[0]).toBe('light-content'))
 })

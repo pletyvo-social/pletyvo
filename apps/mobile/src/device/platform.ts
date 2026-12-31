@@ -3,7 +3,7 @@ import { setMessagePlatform } from '@pletyvo/core/messages/platform'
 import { E2eeError } from '@pletyvo/e2ee'
 import { roots } from './roots'
 import { signIn } from './session'
-import { currentServer, settings, visit } from './settings'
+import { currentServer, serverSettings, visit } from './settings'
 import { upload } from './uploads'
 import { visible } from './visible'
 
@@ -15,7 +15,7 @@ import { visible } from './visible'
 setPlatform({
   server: currentServer,
   signIn,
-  settings,
+  settings: serverSettings,
   visit,
   alone: aloneHere(),
   // One app has no tabs: nothing to share, and nobody else to hold a name.

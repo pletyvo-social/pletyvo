@@ -9,6 +9,21 @@ test('grows with the text size of the phone', async () => {
   expect([allowFontScaling, maxFontSizeMultiplier]).toEqual([undefined, undefined])
 })
 
+test('a heading grows less than what one reads, so that a long word still fits', async () => {
+  await show(
+    <>
+      <Text size="heading">соцмережа</Text>
+      <Text size="big">Налаштування</Text>
+    </>,
+  )
+  const most = (words: string) => screen.getByText(words).props.maxFontSizeMultiplier as number
+  // At the largest size there is, body is 3.1 times its own: 47 points.
+  expect(20 * most('соцмережа')).toBeGreaterThan(47)
+  expect(20 * most('соцмережа')).toBeLessThan(56)
+  expect(24 * most('Налаштування')).toBeGreaterThan(20 * most('соцмережа'))
+  expect(24 * most('Налаштування')).toBeLessThan(56)
+})
+
 test('a part of a line keeps the size and colour of the line, unless it says otherwise', async () => {
   await show(
     <Text size="small" tone="muted">

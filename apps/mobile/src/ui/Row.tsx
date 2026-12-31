@@ -1,7 +1,7 @@
 import type { ThemeToken } from '@pletyvo/core/themes'
 import type { ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
-import { useStacked } from '../theme/growth'
+import { IN_BUTTON, useStacked } from '../theme/growth'
 import { radius, space, TOUCH } from '../theme/sizes'
 import { themed } from '../theme/themed'
 import { pressedStyle } from './Button'
@@ -29,7 +29,12 @@ export function Line({ label, hint, icon, color = 'text', mark, end }: LineProps
     <View style={styles.line}>
       {icon && <Icon name={icon} size={20} color={color} />}
       <View testID="words" style={styles.words}>
-        <Text style={color === 'like' ? styles.danger : undefined} accessibilityElementsHidden importantForAccessibility="no">
+        <Text
+          maxFontSizeMultiplier={IN_BUTTON}
+          style={color === 'like' ? styles.danger : undefined}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        >
           {label}
         </Text>
         {hint && (

@@ -40,7 +40,13 @@ export default (): ExpoConfig => {
         CFBundleDevelopmentRegion: 'en',
         CFBundleAllowMixedLocalizations: true,
         ...en.ios,
-        NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: plainHttp },
+        NSAppTransportSecurity: {
+          NSAllowsArbitraryLoads: false,
+          ...(plainHttp && {
+            NSAllowsLocalNetworking: true,
+            NSExceptionDomains: { localhost: { NSIncludesSubdomains: true, NSExceptionAllowsInsecureHTTPLoads: true } },
+          }),
+        },
       },
       entitlements: {
         // Shared with the extension that decrypts a push (targets/push).

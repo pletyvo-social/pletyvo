@@ -58,13 +58,21 @@ describe('what leaves the phone', () => {
   }
 
   test('goes over https only, but for builds made to try the app with a local server', () => {
-    const allowed = (local: boolean) => ({
-      iPhone: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: local },
-      android: { usesCleartextTraffic: local },
-      asks: local,
+    expect(plainHttp()).toEqual({
+      iPhone: { NSAllowsArbitraryLoads: false },
+      android: { usesCleartextTraffic: false },
+      asks: false,
     })
-    expect(plainHttp()).toEqual(allowed(false))
-    expect(plainHttp({ PLETYVO_PLAIN_HTTP: '1' })).toEqual(allowed(true))
+    expect(plainHttp({ PLETYVO_PLAIN_HTTP: '1' })).toEqual({
+      iPhone: {
+        NSAllowsArbitraryLoads: false,
+        NSAllowsLocalNetworking: true,
+        // Two servers on one computer have names of their own, as in `a.localhost`.
+        NSExceptionDomains: { localhost: { NSIncludesSubdomains: true, NSExceptionAllowsInsecureHTTPLoads: true } },
+      },
+      android: { usesCleartextTraffic: true },
+      asks: true,
+    })
   })
 
   test('nothing goes into a backup on Android, and the app tracks nobody', () => {

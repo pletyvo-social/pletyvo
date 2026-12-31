@@ -15,3 +15,9 @@ test('grows with the text, though less at the largest sizes', async () => {
   await act(async () => phone.window({ fontScale: 0.8 }))
   expect(size()).toBe(20)
 })
+
+test('grows no more than its place allows', async () => {
+  phone.window({ fontScale: 3.1 })
+  await show(<Icon name="bell" size={20} most={1.25} />)
+  expect(screen.root?.props.width ?? screen.root?.props.bbWidth).toBe(25)
+})

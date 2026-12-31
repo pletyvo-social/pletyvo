@@ -25,13 +25,15 @@ These builds may talk to a server on this computer over `http`, because the scri
 
 ## Structure
 
-- `src/app/`: the routes of Expo Router and nothing else. Each file shows one screen, under the web app's path.
+- `src/app/`: the routes of Expo Router and nothing else. Each file shows one screen, under the web app's path. The folder with five names in its own (`(feed,friends,groups,messages,me)`) is there once for each tab: every tab is a stack that any page can open in.
+- `src/shell/`: what stands around the pages: who is signed in, the tabs, the bars, the account menu. Links to a page go through `open()`.
+- `src/screens/`: the pages themselves, with their tests.
 - `src/device/`: what the phone does for the shared packages: storage, secrets, files, encryption. What is kept where, and what never is: [record 5](../../docs/adr/0005-what-the-phone-keeps.md).
 - `src/theme/`: the colour scheme on the screen (the schemes are in `packages/core`), and the sizes.
 - `src/ui/`: the parts that screens are made of: buttons, fields, rows, sheets, questions.
-- `src/test/`: a phone in memory, for the tests that run on a computer.
+- `src/test/`: a phone, servers and a way to start the whole app, all in memory, for the tests that run on a computer.
 - `device-tests/`: tests that run inside the app on a phone.
-- `assets/`: icons. The PNGs are made from the SVGs beside them: `rsvg-convert -w 1024 -h 1024 icon.svg -o icon.png`.
+- `assets/`: icons. The PNGs are made from the SVGs beside them: `rsvg-convert -w 1024 -h 1024 icon.svg -o icon.png`. Those of the tabs are made from the icons that both apps share: `node scripts/tab-icons.mjs`.
 
 `shared-copies.js` makes the packages use the app's copies of React, TanStack Query, Zustand and i18next, in Metro as in Jest. Two copies of React in one app break its hooks.
 

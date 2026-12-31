@@ -1,5 +1,1 @@
-import { Slot } from 'expo-router'
-
-export default function RootLayout() {
-  return <Slot />
-}
+export { Root as default } from '../shell/Root'

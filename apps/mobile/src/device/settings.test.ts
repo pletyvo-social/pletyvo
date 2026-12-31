@@ -34,3 +34,20 @@ test('keeps what is for one visit apart from the settings, also through a restar
   again.visit.remove('step')
   expect(again.visit.get('step')).toBeNull()
 })
+
+test('keeps what the shared code notes down for each server apart', () => {
+  const { chooseServer, serverSettings, settings, visit } = start()
+  settings.set('language', 'uk')
+  serverSettings.set('recent-emoji:olena', '["🌻"]')
+  visit.set('step', 'code')
+
+  // Another server may have an olena too, who is someone else.
+  chooseServer('https://example.org')
+  expect(serverSettings.get('recent-emoji:olena')).toBeNull()
+  expect(visit.get('step')).toBeNull()
+  expect(settings.get('language')).toBe('uk')
+
+  chooseServer('https://pletyvo.net.ua')
+  expect(serverSettings.get('recent-emoji:olena')).toBe('["🌻"]')
+  expect(visit.get('step')).toBe('code')
+})

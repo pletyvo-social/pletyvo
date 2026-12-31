@@ -1,6 +1,7 @@
 import type { BottomSheetProps } from '@expo/ui/community/bottom-sheet'
+import type { HcaptchaProps } from '@hcaptcha/react-native-hcaptcha/Hcaptcha'
 import type { SecureStoreOptions } from 'expo-secure-store'
-import { Dimensions } from 'react-native'
+import { Alert, type AlertButton, Dimensions, Linking } from 'react-native'
 import type { IKeyboardState } from 'react-native-keyboard-controller'
 
 /*
@@ -14,11 +15,19 @@ const mockSecrets = new Map<string, string>()
 const mockSettings = new Map<string, string>()
 /** How each secret was asked for. */
 const mockAsked: (SecureStoreOptions | undefined)[] = []
-const mockState = { locked: false, full: false, languages: ['uk'], keyboard: 0, top: 0 }
+const mockState = { locked: false, full: false, languages: ['uk'], keyboard: 0, top: 0, splash: true }
 /** Told when the keyboard opens or closes. */
 const mockWatching = new Set<() => void>()
 /** The sheets on the screen, the top one last. */
 const mockSheets: { back: () => void }[] = []
+/** What each captcha on the screen was asked for. */
+const mockCaptchas = new Set<HcaptchaProps>()
+/** The caches of pictures that were emptied. */
+const mockCleared: string[] = []
+/** The iPhone's questions without an answer yet. */
+const questions: { title: string; body: string; buttons: AlertButton[] }[] = []
+/** The addresses that went to the browser. */
+const opened: string[] = []
 
 jest.mock('expo-secure-store', () => {
   const answer = async <T>(options: SecureStoreOptions | undefined, work: () => T) => {
@@ -113,7 +122,7 @@ jest.mock('@expo/ui/community/bottom-sheet', () => {
     useEffect(() => {
       if (gone > 0) isGone()
     }, [gone])
-    return open ? createElement(View, null, children) : null
+    return open ? createElement(View, { testID: 'open sheet' }, children) : null
   }
   return { BottomSheetModal }
 })
@@ -138,12 +147,50 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: mockState.top, bottom: 0, left: 0, right: 0 }),
 }))
 
+// A page of hCaptcha's in a web view. It gives a token, or says what came of it.
+jest.mock('@hcaptcha/react-native-hcaptcha/Hcaptcha', () => {
+  const { useEffect } = jest.requireActual<typeof import('react')>('react')
+  function Hcaptcha(props: HcaptchaProps) {
+    useEffect(() => {
+      mockCaptchas.add(props)
+      return () => void mockCaptchas.delete(props)
+    })
+    return null
+  }
+  return { __esModule: true, default: Hcaptcha }
+})
+
+jest.mock('expo-image', () => {
+  const real = jest.requireActual<typeof import('expo-image')>('expo-image')
+  Object.assign(real.Image, {
+    clearMemoryCache: async () => mockCleared.push('memory') > 0,
+    clearDiskCache: async () => mockCleared.push('disk') > 0,
+  })
+  return real
+})
+
+jest.mock('expo-splash-screen', () => ({
+  preventAutoHideAsync: async () => true,
+  setOptions: () => undefined,
+  hide: () => {
+    mockState.splash = false
+  },
+}))
+
+Alert.alert = (title, body, buttons) => void questions.push({ title: title ?? '', body: body ?? '', buttons: buttons ?? [] })
+Linking.openURL = async (address) => void opened.push(address)
+
 // Jest leaves the app's settings empty where they are made by a program.
 jest.mock('expo-constants', () => {
   const { default: constants } = jest.requireActual<typeof import('expo-constants')>('expo-constants')
   const { default: config } = jest.requireActual<typeof import('../../app.config')>('../../app.config')
   return { __esModule: true, default: Object.create(constants, { expoConfig: { value: config() } }) }
 })
+
+/** Does what the phone does outside of React, and waits for what comes of it on the screen. */
+const tell = (happens: () => void) =>
+  // Not loaded with the phone: most tests need none of it.
+  (require('@testing-library/react-native') as typeof import('@testing-library/react-native')).act(async () => happens())
 
 export const phone = {
   secrets: mockSecrets,
@@ -178,13 +225,41 @@ export const phone = {
   },
   /** How many sheets are open. */
   sheets: () => mockSheets.length,
+  /** What the iPhone asks at the moment. */
+  question: () => questions[0] && { title: questions[0].title, body: questions[0].body },
+  /** Presses this button of the question. */
+  answer(button: string) {
+    const [asked] = questions
+    const pressed = asked?.buttons.find(({ text }) => text === button)
+    if (!pressed) throw new Error(`No question has the button ${button}`)
+    questions.shift()
+    return tell(() => pressed.onPress?.())
+  },
+  captcha: {
+    /** What the captcha on the screen was asked for; null while there is none. */
+    asked: () => [...mockCaptchas].at(-1) ?? null,
+    /** What the captcha's page says: a token, or the name of what happened. */
+    say(data: string) {
+      const asked = [...mockCaptchas].at(-1)
+      if (!asked) throw new Error('No captcha is on the screen')
+      const success = !['cancel', 'challenge-closed', 'expired', 'error'].includes(data)
+      return tell(() => asked.onMessage({ nativeEvent: { data }, success } as Parameters<HcaptchaProps['onMessage']>[0]))
+    },
+  },
+  /** Whether the picture that the system shows at the app's start is still over everything. */
+  splash: () => mockState.splash,
+  /** The caches of pictures that were emptied. */
+  cleared: () => [...mockCleared],
+  /** The addresses that went to the browser. */
+  opened: () => [...opened],
   /** As it comes from the shop. */
   reset() {
     mockSecrets.clear()
     mockSettings.clear()
-    mockAsked.length = 0
+    for (const list of [mockAsked, mockCleared, questions, opened]) list.length = 0
     mockState.locked = false
     mockState.full = false
     mockState.languages = ['uk']
+    mockState.splash = true
   },
 }

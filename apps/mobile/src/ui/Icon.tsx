@@ -6,12 +6,19 @@ import { useTheme } from '../theme/ThemeProvider'
 
 export type { IconName }
 
-type Props = { name: IconName; size?: number; color?: ThemeToken; filled?: boolean }
+type Props = {
+  name: IconName
+  size?: number
+  color?: ThemeToken
+  filled?: boolean
+  /** How many times larger it may grow with the text, where its place stays as it is. */
+  most?: number
+}
 
 /** The web app's icons, as lines in a colour of the scheme, growing with the text. Decoration: what they stand for is said beside them. */
-export function Icon({ name, size = 22, color = 'text', filled = false }: Props) {
+export function Icon({ name, size = 22, color = 'text', filled = false, most = Infinity }: Props) {
   const ink = useTheme().theme.colors[color]
-  const side = size * useGrowth()
+  const side = size * Math.min(useGrowth(), most)
   return (
     <Svg
       width={side}

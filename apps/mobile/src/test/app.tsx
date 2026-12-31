@@ -1,0 +1,157 @@
+import { clearSession } from '@pletyvo/api-client/session'
+import { publicClient } from '@pletyvo/core/query/client'
+import type { Language } from '@pletyvo/i18n'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react-native'
+import { type Href, router } from 'expo-router'
+import { renderRouter } from 'expo-router/testing-library'
+// As index.js does before the app itself.
+import '../device/platform'
+import { chooseServer, currentServer } from '../device/settings'
+import i18n from '../i18n'
+import { phone } from './phone'
+
+/* The whole app in a test, on the phone of phone.ts and with the servers of server.ts. */
+
+type Part = Parameters<typeof within>[0]
+
+const FIRST_SERVER = currentServer()
+/** The app asked for words that there are none for. */
+const missing = new Set<string>()
+/** Told of each link that comes while the app runs. */
+let heard: (link: { url: string }) => unknown = () => undefined
+
+// The router's test tools leave out the links that come while the app runs.
+jest.requireMock<{ addEventListener: unknown }>('expo-linking').addEventListener = (_: string, listener: typeof heard) => {
+  heard = listener
+  return { remove: () => undefined }
+}
+
+/** What the phone keeps of someone who signed in some time ago. */
+export function signedInBefore(): void {
+  phone.settings.set('installed', 'yes')
+  phone.secrets.set('signIn', JSON.stringify({ server: currentServer(), refreshToken: 'kept', attempt: null }))
+}
+
+type Start = { link?: string; language?: Language }
+
+/** Starts the app, from its icon or by a link from another app, and waits for its first page. */
+export async function openApp(start: Start = {}) {
+  const app = await startApp(start)
+  await waitFor(() => expect(screen.queryByTestId('starting')).toBeNull())
+  return app
+}
+
+/** The same without the wait. */
+export async function startApp({ link = '/', language = 'en' }: Start = {}) {
+  await i18n.changeLanguage(language)
+  i18n.options.saveMissing = true
+  i18n.options.missingKeyHandler = (_languages, _namespace, key) => missing.add(key)
+  const app = await renderRouter('./src/app', { initialUrl: link })
+
+  return {
+    /** Where the app is, as on the web: `/u/olena?tab=photos`. Without the router's own mark, which it takes away once a page has moved in: here none does. */
+    path: () => app.getPathnameWithParams().replace(/[?&]__internal_expo_router_no_animation=true/, ''),
+    /** The tab in view. */
+    tab: () => app.getSegments().find((_, index, all) => all[index - 1] === '(tabs)') ?? null,
+    /** The system closes it: only what is on the phone is left. */
+    async kill() {
+      const secrets = [...phone.secrets]
+      const settings = [...phone.settings]
+      await cleanup()
+      await act(async () => clearSession())
+      for (const [key, value] of secrets) phone.secrets.set(key, value)
+      for (const [key, value] of settings) phone.settings.set(key, value)
+      publicClient().clear()
+    },
+  }
+}
+
+/** A link from another app, while this one runs. */
+export const openLink = (url: string) => act(async () => heard({ url }))
+
+export const go = (path: string) => act(async () => router.push(path as Href))
+export const goBack = () => act(async () => router.back())
+
+/** Writes into the field with this label, on the page in view. */
+export const type = (label: string, text: string) => fireEvent.changeText(page().getByLabelText(label), text)
+
+/** Presses the button or link with this name, on the page in view. */
+export const press = (name: string) => fireEvent.press(page().getByRole(/^(button|link)$/, { name }))
+
+const children = (part: Part): Part[] => part.children.filter((child) => typeof child !== 'string')
+const isTabs = (part: Part) => String(part.type).startsWith('RNSTabsHost')
+
+/** Down to the page in view, past the tabs beside it and the pages under it, with the system's bar above it. */
+function top(): { page: Part; header: Part | null } {
+  if (!screen.root) throw new Error('The app shows nothing')
+  const found: { page: Part; header: Part | null } = { page: screen.root, header: null }
+  const look = (part: Part) => {
+    const parts = children(part)
+    if (part.type === 'RNSScreenStack') {
+      const last = parts.findLast(({ type }) => type === 'RNSScreen')
+      if (!last) return
+      found.page = last
+      look(last)
+    } else if (isTabs(part)) {
+      parts.filter(({ props }) => props.screenKey === part.props.navStateRequest.selectedScreenKey).forEach(look)
+    } else {
+      // Its own bar first: that of a page inside of it takes its place.
+      const [own] = parts.filter(({ type }) => type === 'RNSScreenStackHeaderConfig')
+      if (own) found.header = own.props.hidden ? null : own
+      parts.filter((each) => each !== own).forEach(look)
+    }
+  }
+  look(screen.root)
+  return found
+}
+
+/** The page in view, with what is in it: or the sheet over it, since nothing behind that can be reached. */
+export const page = () => within(screen.queryAllByTestId('open sheet').at(-1) ?? top().page)
+
+/** The system's bar above the page in view: its title, and its buttons. */
+export function header() {
+  const { header: found } = top()
+  if (!found) throw new Error('The page in view has no bar above it')
+  return { title: found.props.title as string | undefined, ...within(found) }
+}
+
+/** The colour of the phone's clock above the page in view. */
+export const clock = () => top().page.props.statusBarStyle as 'light' | 'dark' | 'auto' | undefined
+
+/** The system's bar with the tabs, or null while there is none. */
+export function tabBar() {
+  const [host] = screen.root?.queryAll(isTabs) ?? []
+  if (!host || host.props.tabBarHidden) return null
+  const tabs = children(host)
+  const named = (name: string) => {
+    const tab = tabs.find(({ props }) => props.title === name)
+    if (!tab) throw new Error(`There is no tab ${name}`)
+    return tab.props
+  }
+  return {
+    names: () => tabs.map(({ props }) => props.title as string),
+    /** What a screen reader says of it. */
+    label: (name: string) => named(name).tabBarItemAccessibilityLabel as string | undefined,
+    badge: (name: string) => named(name).badgeValue as string | undefined,
+    press: (name: string) =>
+      fireEvent(host, 'tabSelected', {
+        nativeEvent: {
+          selectedScreenKey: named(name).screenKey,
+          provenance: host.props.navStateRequest.baseProvenance + 1,
+          actionOrigin: 'user',
+        },
+      }),
+  }
+}
+
+afterEach(async () => {
+  await cleanup()
+  await act(async () => clearSession())
+  publicClient().clear()
+  phone.reset()
+  chooseServer(FIRST_SERVER)
+  phone.settings.clear()
+  const words = [...missing]
+  missing.clear()
+  if (words.length > 0) throw new Error(`There are no words for ${words.join(', ')}`)
+})
