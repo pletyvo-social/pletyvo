@@ -257,6 +257,9 @@ export function draftFiles({ kind, limit, device, onProblem }: Options): DraftFi
   }
 }
 
+/** A draft's files as its form has them. */
+export type FormFiles = ReturnType<typeof useDraftFiles>
+
 /**
  * The files of a draft, for its form. While `locked` (the form is sending
  * them), they stay as they are.

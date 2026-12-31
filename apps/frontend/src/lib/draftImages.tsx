@@ -1,9 +1,10 @@
 import { VIDEO_TYPES } from '@pletyvo/api-client/uploads'
-import { type DraftDevice, draftFiles, useDraftFiles } from '@pletyvo/core/drafts/draftFiles'
-import { type ClipboardEvent, useEffect, useRef, useState } from 'react'
+import type { DraftDevice, DraftFiles, FormFiles } from '@pletyvo/core/drafts/draftFiles'
+import { type ClipboardEvent, useEffect, useRef } from 'react'
 import { isHeic, PICTURE_ACCEPT, readHeic } from './heic'
 
-const browser: DraftDevice = {
+/** How a browser reads and shows the files of a draft. */
+export const browserFiles: DraftDevice = {
   isForeign: isHeic,
   toJpeg: readHeic,
   show: (file) => URL.createObjectURL(file),
@@ -14,27 +15,10 @@ const browser: DraftDevice = {
 
 export type DraftImages = ReturnType<typeof useDraftImages>
 
-/**
- * Pictures picked for a post or a comment (`kind`), and videos for a post, up
- * to `limit` together: core's draft files, with the browser's ways to add
- * some. `onProblem`, the same function for as long as the form is there, gets
- * what was refused, as sentences, or '' once a picture is removed. While
- * `locked` (the form is sending them), they stay as they are.
- */
-export function useDraftImages({
-  kind,
-  limit,
-  onProblem,
-  locked = false,
-}: {
-  kind: 'post' | 'comment'
-  limit: number
-  onProblem: (text: string) => void
-  locked?: boolean
-}) {
-  const [draft] = useState(() => draftFiles({ kind, limit, device: browser, onProblem }))
+/** The files of `draft`, with the browser's ways to add some. They are let go of with the form. */
+export function useDraftImages(draft: DraftFiles, files: FormFiles) {
+  const { kind, locked } = files
   useEffect(() => draft.open(), [draft])
-  const files = useDraftFiles(draft, locked)
   const fileInput = useRef<HTMLInputElement>(null)
 
   return {

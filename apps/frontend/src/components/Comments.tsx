@@ -1,9 +1,9 @@
-import { errorText } from '@pletyvo/api-client/api'
-import { COMMENT_LIMIT, deleteComment, postComment } from '@pletyvo/core/comments'
+import { COMMENT_LIMIT, deleteComment } from '@pletyvo/core/comments'
+import { commentForm, useCommentForm } from '@pletyvo/core/drafts/commentForm'
 import { useCommentIdentities, useCommentsWaiting } from '@pletyvo/core/groupIdentities'
 import { initialOf, nameOf, useMyProfile } from '@pletyvo/core/myProfile'
 import { asOf, type Identity } from '@pletyvo/core/personas'
-import { editWords, POST_LIMITS } from '@pletyvo/core/posts'
+import { editWords } from '@pletyvo/core/posts'
 import { fetchReactors } from '@pletyvo/core/reactions'
 import { useFormatRelative } from '@pletyvo/core/time'
 import { useComments } from '@pletyvo/core/useComments'
@@ -18,7 +18,7 @@ import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, 
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { insertAtCaret } from '../lib/insertAtCaret'
-import { useDraftImages } from '../lib/draftImages'
+import { browserFiles, useDraftImages } from '../lib/draftImages'
 import { cleanPostHtml, postPlainText, postSource } from '../lib/postHtml'
 import { AuthorChip, AuthorName, ModeratorsLine, PlayedBy } from './AuthorMarks'
 import { ActorAvatar } from './ActorAvatar'
@@ -29,9 +29,6 @@ import { DraftImagePreviews } from './DraftImages'
 import { Gallery } from './Gallery'
 import { Icon } from './Icon'
 import styles from './Comments.module.css'
-
-/** The counter shows once this few characters are left. */
-const COUNTER_FROM = 200
 
 type Props = {
   post: Post
@@ -443,12 +440,10 @@ function CommentForm({
   const errorId = useId()
   const answeringId = useId()
   const field = useRef<HTMLTextAreaElement>(null)
-  const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  // What the picture picker refused; not the field's fault.
-  const [problem, setProblem] = useState('')
-  const pictures = useDraftImages({ kind: 'comment', limit: POST_LIMITS.media, onProblem: setProblem, locked: busy })
+  const [form] = useState(() => commentForm(postId, browserFiles))
+  // `problem`: what the picture picker refused; not the field's fault.
+  const { text, write, busy, error, problem, left, canSend, ...comment } = useCommentForm(form)
+  const pictures = useDraftImages(form.files, comment.files)
 
   // Grows with the text, up to the height CSS allows.
   useEffect(() => {
@@ -467,28 +462,14 @@ function CommentForm({
     if (answering) field.current?.focus()
   }, [answering])
 
-  const length = [...text.trim()].length
-  const left = COMMENT_LIMIT - length
-  // Words, pictures, or both; not before the pictures just picked are read.
-  const canSend = (length > 0 || pictures.images.length > 0) && left >= 0 && !busy && !pictures.reading
-
   async function send(e?: FormEvent, stickerId?: string) {
     e?.preventDefault()
     if (busy || pictures.reading || (!stickerId && !canSend)) return
-    setBusy(true)
-    setError('')
-    try {
-      const draft = stickerId ? { text: '', images: [], stickerId } : { text, images: pictures.ready() }
-      onPosted(await postComment(postId, answering ? { ...draft, replyTo: answering.id } : draft, as && asOf(as)))
+    const sent = await comment.send({ stickerId, as: as && asOf(as), replyTo: answering?.id })
+    if (sent) {
+      onPosted(sent)
       onAnswered()
       if (stickerId) return
-      setText('')
-      pictures.clear()
-      setProblem('')
-    } catch (err) {
-      setError(t('comments.sendFailed', { reason: errorText(err) }))
-    } finally {
-      setBusy(false)
     }
     field.current?.focus()
   }
@@ -539,7 +520,7 @@ function CommentForm({
             readOnly={busy}
             aria-invalid={left < 0 || error ? true : undefined}
             aria-describedby={describedBy}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => write(e.target.value)}
             onKeyDown={onKeyDown}
             onPaste={withPictures ? pictures.paste : undefined}
           />
@@ -549,7 +530,7 @@ function CommentForm({
             onPick={withPictures ? (s) => void send(undefined, s.id) : undefined}
             onEmoji={(emoji) => {
               const value = field.current && insertAtCaret(field.current, emoji)
-              if (value != null) setText(value)
+              if (value != null) write(value)
             }}
           />
           {withPictures && pictures.input}
@@ -585,7 +566,7 @@ function CommentForm({
           <span id={hintId} className={styles.hint}>
             {t(isApple ? 'comments.hintMac' : 'comments.hint')}
           </span>
-          {left <= COUNTER_FROM && (
+          {comment.counting && (
             <span className={left < 0 ? styles.over : styles.counter} aria-live="polite">
               {left < 0 ? t('comments.over', { count: -left }) : t('comments.left', { count: left })}
             </span>

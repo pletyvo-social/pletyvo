@@ -1,12 +1,12 @@
-import { errorText } from '@pletyvo/api-client/api'
-import { POST_LIMITS, POST_VISIBILITIES, type PostDraft, type PostPlace } from '@pletyvo/core/posts'
-import type { PostVisibility, Sticker } from '@pletyvo/types'
+import { postForm, usePostForm } from '@pletyvo/core/drafts/postForm'
+import { POST_VISIBILITIES, type PostDraft, type PostPlace } from '@pletyvo/core/posts'
+import type { PostVisibility } from '@pletyvo/types'
 import { StickerPicker, SentSticker } from './Stickers'
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { insertAtCaret } from '../lib/insertAtCaret'
 import { Button } from './Button'
-import { useDraftImages } from '../lib/draftImages'
+import { browserFiles, useDraftImages } from '../lib/draftImages'
 import { DraftImagePreviews } from './DraftImages'
 import { Icon } from './Icon'
 import styles from './Composer.module.css'
@@ -29,54 +29,29 @@ type Props = {
   rows?: number
 }
 
-/** The counter shows once this much of the limit is used. */
-const COUNTER_FROM = 0.9
-
 export function Composer({ warnSticker, label, placeholder, onSubmit, place, top, tools, hint, submitLabel, rows = 2 }: Props) {
   const { t } = useTranslation()
   const id = useId()
   const visId = useId()
   const hintId = useId()
-  const [sticker, setSticker] = useState<Sticker>()
-  const [text, setText] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
-  const [visibility, setVisibility] = useState<PostVisibility>('public')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const pictures = useDraftImages({ kind: 'post', limit: POST_LIMITS.media, onProblem: setError, locked: busy || !!sticker })
-  const { images } = pictures
+  const [form] = useState(() => postForm(browserFiles))
+  const { text, write, sticker, setSticker, visibility, setVisibility, busy, ...post } = usePostForm(form)
+  const pictures = useDraftImages(form.files, post.files)
+  const tooLong = post.left < 0
 
-  const length = [...text.trim()].length
-  const tooLong = length > POST_LIMITS.text
-  // Words, pictures and videos (all uploaded), or both.
-  const canSubmit = (length > 0 || images.length > 0 || !!sticker) && !tooLong && !pictures.reading && !pictures.unsent
-
-  async function submit(e: FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault()
-    if (!canSubmit || busy) return
-    setBusy(true)
-    setError('')
-    try {
-      await onSubmit({ ...(sticker && { stickerId: sticker.id }), text: text.trim(), visibility, images: pictures.ready() })
-    } catch (failure) {
-      setError(errorText(failure))
-      setBusy(false)
-      return
-    }
-    setSticker(undefined)
-    pictures.clear()
-    setText('')
-    setVisibility('public')
-    setBusy(false)
+    void post.submit(onSubmit)
   }
 
   return (
     <form
       className={styles.form}
-      onSubmit={(e) => void submit(e)}
+      onSubmit={submit}
       aria-busy={busy || undefined}
       // Pictures and a chosen audience live only here: a hidden tab keeps them (lib/appUpdate.ts).
-      data-unsent={!!sticker || images.length > 0 || pictures.reading || visibility !== 'public' || undefined}
+      data-unsent={!!sticker || pictures.images.length > 0 || pictures.reading || visibility !== 'public' || undefined}
     >
       {top}
       <label htmlFor={id} className="visually-hidden">
@@ -91,10 +66,10 @@ export function Composer({ warnSticker, label, placeholder, onSubmit, place, top
         value={text}
         aria-invalid={tooLong || undefined}
         aria-describedby={hint || visibility !== 'public' ? hintId : undefined}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => write(e.target.value)}
         onPaste={sticker ? undefined : pictures.paste}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void submit(e)
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit(e)
         }}
       />
 
@@ -102,7 +77,7 @@ export function Composer({ warnSticker, label, placeholder, onSubmit, place, top
       {sticker && (
         <div>
           <SentSticker item={sticker} mine />
-          <Button variant="secondary" size="sm" onClick={() => setSticker(undefined)}>
+          <Button variant="secondary" size="sm" onClick={() => setSticker(null)}>
             {t('stickers.remove')}
           </Button>
         </div>
@@ -110,7 +85,7 @@ export function Composer({ warnSticker, label, placeholder, onSubmit, place, top
       <DraftImagePreviews draft={pictures} />
 
       <p className={styles.error} role="status">
-        {error}
+        {post.error}
       </p>
 
       <div className={styles.bar}>
@@ -123,10 +98,10 @@ export function Composer({ warnSticker, label, placeholder, onSubmit, place, top
           warn={warnSticker}
           disabled={busy || pictures.reading}
           // A sticker goes alone, without photos.
-          onPick={images.length ? undefined : setSticker}
+          onPick={pictures.images.length ? undefined : setSticker}
           onEmoji={(emoji) => {
             const value = field.current && insertAtCaret(field.current, emoji)
-            if (value != null) setText(value)
+            if (value != null) write(value)
           }}
         />
         {tools}
@@ -147,12 +122,12 @@ export function Composer({ warnSticker, label, placeholder, onSubmit, place, top
             ))}
           </select>
         </span>
-        {length >= POST_LIMITS.text * COUNTER_FROM && (
+        {post.counting && (
           <span className={styles.counter} data-over={tooLong || undefined} aria-live="polite">
-            {t('composer.left', { count: POST_LIMITS.text - length })}
+            {t('composer.left', { count: post.left })}
           </span>
         )}
-        <Button type="submit" size="sm" className={styles.submit} disabled={!canSubmit || busy}>
+        <Button type="submit" size="sm" className={styles.submit} disabled={!post.canSubmit || busy}>
           {busy ? t('composer.publishing') : pictures.uploading ? t('composer.uploading') : (submitLabel ?? t('post.publish'))}
         </Button>
       </div>
