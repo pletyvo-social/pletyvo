@@ -37,6 +37,8 @@ These builds may talk to a server on this computer over `http`, because the scri
 
 `shared-copies.js` makes the packages use the app's copies of React, TanStack Query, Zustand and i18next, in Metro as in Jest. Two copies of React in one app break its hooks.
 
+`emoji-lists.js` writes the lists of the emoji picker to `build/emoji/` when Metro or Jest starts: one for each language, made by the same code as the web app's.
+
 ## Tests
 
 ```sh
@@ -58,6 +60,10 @@ pnpm --filter mobile test:device ios parts    # or android
 
 - Colours come from the scheme (`themed`), sizes from `src/theme/sizes.ts`. Everything has to hold at the largest text size of the phone, and everything one can press needs a name for a screen reader.
 - The app turns with the phone. Lines stay short and clear of the camera when the content of a page takes its sides from `useSides()`, as `Screen` and `PostList` do. Look at a new page once with the phone on its side.
+- What scrolls a page is `Screen` or `PageScroll`, around a list too (`renderScrollComponent`). They make the room for the bars of the system themselves: a plain `ScrollView` would end behind the tabs of an iPhone.
+- A part is as large as it looks. What a finger needs beyond that, up to 44 points or Android's 48, is `hitSlop` (`useLow`, `useBeside`), so small buttons stand as close as on the web. No part reaches over another with a negative margin: Android's screen reader would read them in a wrong order.
+- A field that has the cursor as soon as it comes gets `autoFocus` of `TextField` or `WriteField`. React Native's own comes too early for an Android, which then opens no keyboard and lets the page jump.
+- When what one has pressed goes away, or brings something new, say where a screen reader goes on (`useLead`). By itself it would begin at the top of the page again. Go through a new page once with TalkBack.
 - A page stays where it is while others are over it. `Screen` reads it again when someone comes back to it or pulls it down: give it `refreshOrThrow()` of what the page shows, and it says so when a pull fails.
 - Where a system has its own way, use it: its sheets, questions, switches, calendar and keyboard. A file for one system is named `*.android.tsx` or `*.ios.tsx`, with a file for the other beside it.
 - Nothing in the app reports to anyone. `parts.test.ts` fails when a library for statistics, crash reports or updates over the air gets in, also as a part of another.

@@ -27,9 +27,9 @@ type LineProps = {
 export function Line({ label, hint, icon, color = 'text', mark, end }: LineProps) {
   const styles = useStyles()
   const { colors } = useTheme().theme
-  const stacked = useStacked()
+  const below = useStacked() && !!mark
   return (
-    <View style={styles.line}>
+    <View style={[styles.line, below && styles.apart]}>
       {icon && <Icon name={icon} size={20} color={color} />}
       <View testID="words" style={styles.words}>
         <Text
@@ -45,9 +45,9 @@ export function Line({ label, hint, icon, color = 'text', mark, end }: LineProps
             {hint}
           </Text>
         )}
-        {stacked && mark && <View style={styles.below}>{mark}</View>}
+        {below && <View style={styles.below}>{mark}</View>}
       </View>
-      {!stacked && mark}
+      {!below && mark}
       {end}
     </View>
   )
@@ -82,6 +82,8 @@ export function Row({ name, onPress, disabled = false, role = 'button', checked,
 const useStyles = themed(() => ({
   row: { borderRadius: radius.sm },
   line: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: TOUCH, paddingVertical: space[2] },
+  // The mark is nearer to its own words than to those of the next line.
+  apart: { paddingVertical: space[4] },
   words: { flex: 1, gap: 2 },
   below: { alignItems: 'flex-start', marginTop: space[1] },
   off: { opacity: 0.5 },

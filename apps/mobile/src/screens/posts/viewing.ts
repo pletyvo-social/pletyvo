@@ -1,8 +1,10 @@
 import type { ActorSummary } from '@pletyvo/types'
 import { router } from 'expo-router'
 import type { ComponentProps } from 'react'
-import { AccessibilityInfo, type GestureResponderEvent } from 'react-native'
+import type { GestureResponderEvent } from 'react-native'
+import { KeyboardController } from 'react-native-keyboard-controller'
 import type { Avatar } from '../../ui/Avatar'
+import { leadReader } from '../../ui/reader'
 import { coverPage } from '../../ui/usePull'
 
 /** A photo that can be looked at on the whole screen. */
@@ -41,6 +43,8 @@ let handed: PhotoViewing | null = null
 export function viewPhotos(viewing: PhotoViewing): void {
   handed = viewing
   coverPage(true)
+  // The page under it stays, and so would the keyboard that is open there.
+  void KeyboardController.dismiss()
   router.push('/photo')
 }
 
@@ -55,5 +59,5 @@ export function forgetPhotos(): void {
 export function leavePhotos(viewing: PhotoViewing | null): void {
   coverPage(false)
   const opener = viewing?.opener
-  if (opener && typeof opener !== 'number') AccessibilityInfo.sendAccessibilityEvent(opener, 'focus')
+  if (opener && typeof opener !== 'number') leadReader(() => opener)
 }

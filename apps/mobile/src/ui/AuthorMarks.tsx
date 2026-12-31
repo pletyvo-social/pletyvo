@@ -1,9 +1,9 @@
 import { useMyProfile } from '@pletyvo/core/myProfile'
 import { actorName, isDeletedPersona, serverOf, signedName } from '@pletyvo/core/views'
 import type { ActorSummary, WrittenBy } from '@pletyvo/types'
-import type { ComponentProps } from 'react'
+import type { ComponentProps, Ref } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pressable, View } from 'react-native'
+import { Pressable, View, type ViewInstance } from 'react-native'
 import { Circle, Path, Svg } from 'react-native-svg'
 import { openActor } from '../shell/open'
 import { useGrowth } from '../theme/growth'
@@ -39,19 +39,22 @@ export function AuthorAvatar({ actor, size }: { actor: ActorSummary; size?: numb
   )
 }
 
+type NameProps = { actor: ActorSummary; size?: ComponentProps<typeof Text>['size']; ref?: Ref<ViewInstance> }
+
 /** The name a post or a comment is signed with: it leads to the page, but for a deleted persona's. */
-export function AuthorName({ actor, size }: { actor: ActorSummary; size?: ComponentProps<typeof Text>['size'] }) {
+export function AuthorName({ actor, size, ref }: NameProps) {
   const styles = useStyles()
   const openPage = useOpenActor()
   if (isDeletedPersona(actor)) {
     return (
-      <Text size={size} tone="muted" style={styles.deleted}>
+      <Text ref={ref} size={size} tone="muted" style={styles.deleted}>
         {signedName(actor)}
       </Text>
     )
   }
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="link"
       accessibilityLabel={actorName(actor)}
       onPress={() => openPage(actor)}

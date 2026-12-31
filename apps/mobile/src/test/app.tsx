@@ -146,6 +146,8 @@ export function tabBar() {
     /** What a screen reader says of it. */
     label: (name: string) => named(name).tabBarItemAccessibilityLabel as string | undefined,
     badge: (name: string) => named(name).badgeValue as string | undefined,
+    /** Whether an iPhone adds room for the bar to the pages. */
+    makesRoom: () => tabs.some(({ props }) => props.overrideScrollViewContentInsetAdjustmentBehavior !== false),
     /** Of the names under the icons on an iPhone. */
     textSize: () => tabs[0]?.props.standardAppearance.stacked.normal.tabBarItemTitleFontSize as number,
     press: (name: string) =>

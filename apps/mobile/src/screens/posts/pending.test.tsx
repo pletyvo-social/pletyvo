@@ -1,7 +1,7 @@
 import { act, waitFor } from '@testing-library/react-native'
 import { openApp, page, press, signedInBefore } from '../../test/app'
 import { pendingOf, postOf } from '../../test/posts'
-import { type Answers, refuse, serve } from '../../test/server'
+import { type Answers, later, refuse, serve } from '../../test/server'
 
 async function feedWith(answers: Answers = {}) {
   signedInBefore()
@@ -30,6 +30,28 @@ test('once it is published, the feed is read again', async () => {
   await waitFor(() => expect(page().queryByText('Processing')).toBeNull())
   expect(read(server, 'GET /feed')).toBe(before + 1)
   await waitFor(() => expect(page().getByText('Taras')).toBeOnTheScreen())
+})
+
+test('it stays in its place until the finished post is there, so that the page holds still', async () => {
+  const server = await feedWith()
+  const before = read(server, 'GET /feed')
+  const answer = later<object>()
+  server.answers['GET /pending-posts'] = { items: [] }
+  server.answers['GET /feed'] = answer.answer
+  await wait(1500)
+  await waitFor(() => expect(read(server, 'GET /feed')).toBe(before + 1))
+  expect(page().getByText('Processing')).toBeOnTheScreen()
+  await act(async () => answer.come({ items: [postOf({ content: '<p>Soon</p>' })], nextCursor: null }))
+  expect(page().queryByText('Processing')).toBeNull()
+  expect(page().getByText('Taras')).toBeOnTheScreen()
+})
+
+test('one that is taken back goes at once', async () => {
+  const server = await feedWith({ 'DELETE /pending-posts/w1': null })
+  server.answers['GET /pending-posts'] = { items: [] }
+  server.answers['GET /feed'] = later<object>().answer
+  await press('Don’t publish')
+  await waitFor(() => expect(page().queryByText('Processing')).toBeNull())
 })
 
 test('is taken back when its author wants that', async () => {

@@ -186,7 +186,7 @@ describe('videos', () => {
 
   test('go above the pictures, which open without them', async () => {
     await feedWith(pictureOf('a'), clipOf('b'), pictureOf('c'))
-    expect(names().filter((name) => /photo|video/.test(name))).toEqual([
+    expect(names().filter((name) => /^(Play|Open) /.test(name))).toEqual([
       'Play video 1 of 1',
       'Open photo 1 of 2',
       'Open photo 2 of 2',

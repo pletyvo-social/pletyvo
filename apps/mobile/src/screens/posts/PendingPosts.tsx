@@ -17,17 +17,33 @@ import { LiveText, Text } from '../../ui/Text'
 type Props = {
   /** Only those for these walls; without any, all of them. */
   walls?: readonly string[]
-  /** One of them is no longer there: published, most often. */
-  onGone: () => void
+  /** One of them is no longer there, published most often: reads the posts again. */
+  onGone: () => Promise<unknown>
 }
 
 /** The person's own posts whose photos and videos the server still processes. */
 export function PendingPosts({ walls, onGone }: Props) {
-  const posts = usePendingPosts(walls, onGone)
-  return posts.map((post) => <PendingCard key={post.id} post={post} />)
+  const posts = usePendingPosts(walls, () => void readAgain())
+  const pending = posts.map(({ id }) => id).join(' ')
+  // One that has gone keeps its place until the posts are read again: it comes out right under it.
+  const [shown, setShown] = useState({ pending, posts })
+  if (shown.pending !== pending) {
+    const now = (id: string) => posts.find((post) => post.id === id)
+    const added = posts.filter(({ id }) => !shown.posts.some((post) => post.id === id))
+    setShown({ pending, posts: [...added, ...shown.posts.map((post) => now(post.id) ?? post)] })
+  }
+  const keep = (which: (id: string, pending: string[]) => boolean) =>
+    setShown((now) => ({ ...now, posts: now.posts.filter(({ id }) => which(id, now.pending.split(' '))) }))
+
+  async function readAgain() {
+    await onGone()
+    keep((id, pending) => pending.includes(id))
+  }
+
+  return shown.posts.map((post) => <PendingCard key={post.id} post={post} onTakenBack={() => keep((id) => id !== post.id)} />)
 }
 
-function PendingCard({ post }: { post: PendingPost }) {
+function PendingCard({ post, onTakenBack }: { post: PendingPost; onTakenBack: () => void }) {
   const { t } = useTranslation()
   const styles = useStyles()
   const { colors } = useTheme().theme
@@ -37,7 +53,7 @@ function PendingCard({ post }: { post: PendingPost }) {
     setState({ busy: true })
     try {
       await cancelPendingPost(post.id)
-      setState({ busy: false })
+      onTakenBack()
     } catch (error) {
       // It was published, or failed, meanwhile.
       if (error instanceof ApiError && error.status === 404) void refreshPendingPosts()

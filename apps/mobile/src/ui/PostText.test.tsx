@@ -98,7 +98,7 @@ test('shows no address to a finger that went on to scroll', async () => {
 })
 
 test('opens nothing by itself when the finger that held a link lifts', async () => {
-  await show(<PostText content={`<p>See ${link('https://example.org/a')}!</p>`} lines={4} />)
+  await show(<PostText content={`<p>See ${link('https://example.org/a')}!</p>`} />)
   await hold('https://example.org/a')
   await fireEvent(linkOf('https://example.org/a'), 'pressOut')
   await fireEvent(linkOf('https://example.org/a'), 'press')
@@ -122,10 +122,4 @@ test('says when the address could not be copied', async () => {
   await hold('https://example.org/a')
   await userEvent.press(screen.getByRole('button', { name: 'Copy address' }))
   expect(screen.getByText("Couldn't copy the address.")).toBeOnTheScreen()
-})
-
-test('shows only the first lines where there is no room for all of it', async () => {
-  await show(<PostText content="<p>One</p><p>Two</p>" lines={4} />)
-  expect(screen.getByTestId('paragraph').children.join('')).toBe('One\nTwo')
-  expect(screen.getByTestId('paragraph')).toHaveProp('numberOfLines', 4)
 })

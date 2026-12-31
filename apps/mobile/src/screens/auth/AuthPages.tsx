@@ -53,7 +53,6 @@ export function AuthPages() {
       </Stack>
       <Sheet title={t('settings.language')} open={picking} onClose={() => setPicking(false)}>
         <Choice
-          label={t('settings.language')}
           value={language}
           options={languages.map((value) => ({ value, label: t(`languages.${value}`) }))}
           onChange={(picked) => {

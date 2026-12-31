@@ -5,6 +5,8 @@ import { zatyshok } from '@pletyvo/core/themes'
 import { clock, go, goBack, header, openApp, openLink, page, press, signedInBefore, tabBar } from '../test/app'
 import { phone } from '../test/phone'
 import { offline, profileOf, serve } from '../test/server'
+import { end, PATIENTLY } from '../test/show'
+import { readerLooks } from '../ui/reader'
 
 async function signedIn(answers = {}, language: 'en' | 'uk' = 'en') {
   signedInBefore()
@@ -15,6 +17,8 @@ async function signedIn(answers = {}, language: 'en' | 'uk' = 'en') {
 }
 
 const headerButton = (name: string) => header().getByRole('button', { name })
+
+afterEach(() => jest.restoreAllMocks())
 
 describe('the tabs', () => {
   it('lead to the five places of the app, each with its own way back', async () => {
@@ -37,6 +41,20 @@ describe('the tabs', () => {
     expect(page().queryAllByTestId('page friends', { includeHiddenElements: true })).toHaveLength(0)
     await tabBar()!.press('Friends')
     expect(page().getByTestId('page friends')).toBeOnTheScreen()
+  })
+
+  it('lie over the end of an iPhone’s pages, which make room for them themselves', async () => {
+    phone.window({ bottom: 83 })
+    await signedIn()
+    expect(tabBar()!.makesRoom()).toBe(false)
+    expect(end()).toBe(24 + 83)
+  })
+
+  it('have a place of their own under Android’s pages', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android')
+    phone.window({ bottom: 83 })
+    await signedIn()
+    expect(end()).toBe(24)
   })
 
   it('count what waits, in words for a screen reader', async () => {
@@ -204,4 +222,12 @@ describe('a link from another app', () => {
     await openLink('pletyvo://feed')
     expect(app.path()).toBe('/register')
   })
+})
+
+test('an Android tells the app of each window that comes over its page', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android')
+  await signedIn()
+  await waitFor(() => expect(readerLooks()).toBe(false), PATIENTLY)
+  await phone.covers(true)
+  expect(readerLooks()).toBe(true)
 })

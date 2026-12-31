@@ -1,6 +1,4 @@
-import { initialOf, nameOf, useMyProfile } from '@pletyvo/core/myProfile'
 import { badgeText, useNotifications } from '@pletyvo/core/notifications'
-import { avatarColorOf } from '@pletyvo/core/views'
 import type { NativeStackNavigationOptions } from 'expo-router'
 import type { ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +6,7 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native'
 import { IN_BAR } from '../theme/growth'
 import { radius, TOUCH } from '../theme/sizes'
 import { themed } from '../theme/themed'
-import { Avatar } from '../ui/Avatar'
+import { OwnAvatar } from '../ui/ActorAvatar'
 import { IconButton, pressedStyle } from '../ui/Button'
 import { Text } from '../ui/Text'
 import { useAccountMenu } from './AccountMenu'
@@ -40,7 +38,6 @@ export const barWithName = (name: ReactElement, before?: ReactElement): NativeSt
 /** The person's own picture, in the bar of each tab's first page. */
 export function AccountButton() {
   const { t } = useTranslation()
-  const { profile } = useMyProfile()
   const openMenu = useAccountMenu()
   return (
     <Pressable
@@ -49,7 +46,7 @@ export function AccountButton() {
       onPress={openMenu}
       style={({ pressed }) => [fixed.account, pressed && pressedStyle]}
     >
-      <Avatar initial={initialOf(nameOf(profile))} color={avatarColorOf(profile.handle)} src={profile.avatarUrl} size={32} />
+      <OwnAvatar size={32} />
     </Pressable>
   )
 }

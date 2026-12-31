@@ -1,15 +1,17 @@
 import { useMyProfile } from '@pletyvo/core/myProfile'
 import { postPlainText } from '@pletyvo/core/postText'
 import { serverOf, signedName } from '@pletyvo/core/views'
-import type { SharedPost } from '@pletyvo/types'
+import type { Image as Media, SharedPost } from '@pletyvo/types'
+import { Image } from 'expo-image'
 import { useTranslation } from 'react-i18next'
-import { Pressable, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 import { open, openLink } from '../../shell/open'
 import { radius, space } from '../../theme/sizes'
 import { themed } from '../../theme/themed'
 import { ActorAvatar } from '../../ui/ActorAvatar'
 import { VerifiedMark } from '../../ui/AuthorMarks'
 import { pressedStyle } from '../../ui/Button'
+import { Icon } from '../../ui/Icon'
 import { PostText } from '../../ui/PostText'
 import { Text } from '../../ui/Text'
 import { useFormatAgo, useTimeAgo } from '../../ui/timeAgo'
@@ -19,7 +21,7 @@ import { SentSticker } from './SentSticker'
 type Props = {
   /** Null once it is deleted, or hidden from the viewer. */
   post: SharedPost | null
-  /** In the form that shares it: it opens nothing, and shows its first lines. */
+  /** In the form that shares it: it opens nothing, and takes little room. */
   preview?: boolean
 }
 
@@ -52,20 +54,23 @@ export function SharedEmbed({ post, preview = false }: Props) {
       style={({ pressed }) => [styles.frame, pressed && pressedStyle]}
     >
       <Head post={post} onPress={preview ? undefined : openIt} />
-      <PostText content={post.content} lines={preview ? 4 : undefined} />
+      {preview ? post.content !== '' && <Text numberOfLines={4}>{postPlainText(post.content)}</Text> : <PostText content={post.content} />}
       {post.sticker && <SentSticker item={post.sticker} size={preview ? 80 : 120} />}
-      {post.media.length > 0 && (
-        <Gallery
-          media={post.media}
-          size="sm"
-          about={() => ({
-            name: signedName(author),
-            detail: formatAgo(post.createdAt),
-            avatar: { actor: author },
-            caption: postPlainText(post.content) || undefined,
-          })}
-        />
-      )}
+      {post.media.length > 0 &&
+        (preview ? (
+          <Thumbs media={post.media} />
+        ) : (
+          <Gallery
+            media={post.media}
+            size="sm"
+            about={() => ({
+              name: signedName(author),
+              detail: formatAgo(post.createdAt),
+              avatar: { actor: author },
+              caption: postPlainText(post.content) || undefined,
+            })}
+          />
+        ))}
     </Pressable>
   )
 }
@@ -84,7 +89,7 @@ function Head({ post: { author, createdAt }, onPress }: { post: SharedPost; onPr
         </Text>
         <VerifiedMark actor={author} size={14} />
         <Text size="tiny" tone="muted">
-          · {time}
+          {time}
         </Text>
       </View>
     </>
@@ -104,10 +109,52 @@ function Head({ post: { author, createdAt }, onPress }: { post: SharedPost; onPr
   )
 }
 
+/** Its photos and videos, small: enough to see which post it is. */
+function Thumbs({ media }: { media: Media[] }) {
+  const { t } = useTranslation()
+  const styles = useStyles()
+  const videos = media.filter(({ video }) => video).length
+  const photos = media.length - videos
+  const words = [photos > 0 && t('pending.photos', { count: photos }), videos > 0 && t('pending.videos', { count: videos })]
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={words.filter(Boolean).join(', ')} style={styles.thumbs}>
+      {media.slice(0, 4).map((item) => (
+        <View key={item.id} style={styles.thumb}>
+          <Image source={{ uri: item.smallUrl }} contentFit="cover" style={StyleSheet.absoluteFill} />
+          {item.video && (
+            <View style={styles.play}>
+              <Icon name="play" size={14} ink="#fff" filled />
+            </View>
+          )}
+        </View>
+      ))}
+      {media.length > 4 && (
+        <Text size="small" weight="medium" tone="muted">
+          +{media.length - 4}
+        </Text>
+      )}
+    </View>
+  )
+}
+
 const useStyles = themed((color) => ({
   frame: { gap: space[2], padding: space[3], borderWidth: 1, borderColor: color.border, borderRadius: radius.sm, borderCurve: 'continuous' },
   gone: { borderStyle: 'dashed', backgroundColor: color['surface-muted'] },
   head: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  names: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space[1] },
+  names: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space[2] },
   name: { flexShrink: 1 },
+  thumbs: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  thumb: {
+    flex: 1,
+    maxWidth: 64,
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    borderRadius: radius.sm,
+    borderCurve: 'continuous',
+    backgroundColor: color['surface-muted'],
+  },
+  // Black and white on the picture itself, whatever the scheme.
+  play: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: 'rgba(0, 0, 0, 0.6)' },
 }))

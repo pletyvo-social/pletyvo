@@ -1,10 +1,11 @@
 import { act, fireEvent, waitFor } from '@testing-library/react-native'
 import { StyleSheet } from 'react-native'
+import { measureFirstChildLayout } from '@shopify/flash-list/dist/recyclerview/utils/measureLayout'
 import { go, goBack, openApp, page, press, pull, signedInBefore, tabBar } from '../../test/app'
 import { phone } from '../../test/phone'
-import { choir, groupOf, olena, pictureOf, postOf } from '../../test/posts'
+import { choir, groupOf, marko, olena, pageOf, pendingOf, pictureOf, postOf } from '../../test/posts'
 import { type Answers, later, none, offline, serve } from '../../test/server'
-import { heldBy, pullCircle, scrolledTo, scrollList, sides } from '../../test/show'
+import { cursorsPut, heldBy, PATIENTLY, pullCircle, readerAt, readerLed, readerTold, scrolledTo, scrollList, sides } from '../../test/show'
 
 async function feed(answers: Answers = {}) {
   signedInBefore()
@@ -77,6 +78,92 @@ describe('the posts', () => {
     await waitFor(() => expect(words()).toEqual(['new', 'old']))
     expect(page().queryByRole('button', { name: 'Show older posts' })).toBeNull()
   })
+
+  test('are gone on with by a screen reader at the first of the older ones', async () => {
+    const items = [postOf({ id: 'p2', author: olena }), postOf({ id: 'p1' })]
+    await feed({
+      'GET /feed?limit=20': { ...listOf('p3'), nextCursor: 'c1' },
+      'GET /feed?limit=20&cursor=c1': { items, nextCursor: null },
+    })
+    expect(readerLed()).toEqual([])
+    await press('Show older posts')
+    await waitFor(() => expect(readerLed()).toEqual(['Olena']), PATIENTLY)
+  })
+
+  test('are gone on with after a deleted one, or before it when it was the last', async () => {
+    const items = [postOf({ id: 'p3', author: olena }), postOf({ id: 'p2', may: { delete: true } }), postOf({ id: 'p1', author: marko, may: { delete: true } })]
+    await feed({ 'GET /feed': { items, nextCursor: null }, 'DELETE /posts/p2': null, 'DELETE /posts/p1': null })
+    const remove = async (nth: number) => {
+      await fireEvent.press(page().getAllByRole('button', { name: 'Post actions' })[nth])
+      await press('Delete post')
+      await phone.answer('Delete')
+    }
+    await remove(0)
+    await readerAt('Marko')
+    expect(readerTold()).toEqual(['Post deleted.'])
+    await remove(0)
+    await readerAt('Olena')
+  })
+
+  test('leave a screen reader on the page it has gone to by then, where it hears what has come of it', async () => {
+    const answer = later<null>()
+    const items = [postOf({ id: 'p2', author: olena, may: { delete: true } }), postOf({ id: 'p1' })]
+    await feed({ 'GET /feed': { items, nextCursor: null }, 'DELETE /posts/p2': answer.answer, ...pageOf(items[1]) })
+    await press('Post actions')
+    await press('Delete post')
+    await phone.answer('Delete')
+    await go('/p/p1')
+    await act(async () => answer.come(null))
+    await waitFor(() => expect(readerTold()).toEqual(['Post deleted.']), PATIENTLY)
+    await cursorsPut()
+    expect(readerLed()).toEqual([])
+  })
+})
+
+describe('a new post', () => {
+  const field = () => page().getByLabelText('New post')
+  const write = async (text: string) => {
+    await fireEvent(field(), 'focus')
+    await fireEvent.changeText(field(), text)
+  }
+
+  test('goes on the own wall, and is at the top of the feed at once', async () => {
+    const { server } = await feed({
+      'GET /feed': listOf('old'),
+      'POST /walls/me/posts': postOf({ id: 'z', author: olena, content: '<p>mine</p>' }),
+    })
+    await write('mine')
+    await press('Publish')
+    await waitFor(() => expect(words()).toEqual(['mine', 'old']))
+    expect(server.sent('POST /walls/me/posts')).toMatchObject({ content: 'mine', visibility: 'public' })
+    expect(field().props.value).toBe('')
+  })
+
+  test('with a photo is shown as one that the server still processes', async () => {
+    const { server } = await feed({
+      'GET /feed': listOf('old'),
+      'POST /walls/me/pending-posts': pendingOf({ text: 'with a photo', photos: 1 }),
+      'GET /pending-posts': { items: [] },
+    })
+    phone.chooses({ name: 'a.jpg', type: 'image/jpeg', size: 9, width: 4, height: 3 })
+    await press('Photo/video')
+    await press('Choose from the library')
+    await write('with a photo')
+    await waitFor(() => expect(page().getByRole('button', { name: 'Publish' })).toBeEnabled())
+    server.answers['GET /pending-posts'] = { items: [pendingOf({ text: 'with a photo', photos: 1 })] }
+    await press('Publish')
+    await waitFor(() => expect(page().getByText('Processing')).toBeOnTheScreen())
+    expect(server.sent('POST /walls/me/pending-posts')).toMatchObject({ content: 'with a photo', uploads: [{ altText: '' }] })
+    expect(page().queryByRole('image', { name: 'Photo 1' })).toBeNull()
+  })
+
+  test('is still there after a look at another page', async () => {
+    await feed({ 'GET /feed': listOf('old'), ...pageOf(postOf({ id: 'old' })) })
+    await write('not yet')
+    await go('/p/old')
+    await goBack()
+    expect(field().props.value).toBe('not yet')
+  })
 })
 
 test('on a phone that lies on its side the posts are a column, clear of the camera and the corners', async () => {
@@ -131,6 +218,16 @@ describe('pulled down', () => {
     expect(page().queryByTestId('notice')).toBeNull()
   })
 
+  test('shows how many like a post by now, also where one liked it here', async () => {
+    const post = (count: number, liked: boolean) => ({ items: [postOf({ likes: { count, liked } })], nextCursor: null })
+    const { server } = await feed({ 'GET /feed': post(2, false), 'PUT /posts/p1/like': { count: 3, liked: true } })
+    await press('Like, 2 likes')
+    await waitFor(() => expect(page().getByRole('button', { name: 'Like, 3 likes' })).toBeSelected())
+    server.answers['GET /feed'] = post(7, true)
+    await pull()
+    await waitFor(() => expect(page().getByRole('button', { name: 'Like, 7 likes' })).toBeSelected())
+  })
+
   test('asks anew for posts that could not be loaded', async () => {
     const { server } = await feed({ 'GET /feed': offline })
     await waitFor(() => expect(page().getByRole('button', { name: 'Try again' })).toBeOnTheScreen())
@@ -145,6 +242,16 @@ describe('pulled down', () => {
 })
 
 describe('new posts', () => {
+  // The list's own stand-ins for tests give what is above the rows no height.
+  const measured = jest.mocked(measureFirstChildLayout)
+  const flat = measured.getMockImplementation()
+  afterEach(() => measured.mockImplementation(flat))
+  const rowsFrom = async (y: number) => {
+    measured.mockImplementation(() => ({ x: 0, y, width: 400, height: 900 }))
+    await scrollList(1)
+    await scrollList(0)
+  }
+
   const first = Array.from({ length: 20 }, (_, n) => `m${20 - n}`.replace(/^m(.)$/, 'm0$1'))
   const older = { ...listOf(...first), nextCursor: 'm01' }
 
@@ -172,6 +279,28 @@ describe('new posts', () => {
     expect(scrolledTo()).toEqual([])
   })
 
+  test('show too while what is above the posts is still in view: one has just published there', async () => {
+    const { server } = await feed({ 'GET /feed': older })
+    await rowsFrom(200)
+    await scrollList(50)
+    server.answers['GET /feed'] = { ...listOf('n1', ...first.slice(0, 19)), nextCursor: 'm02' }
+    await pull()
+    expect(words()[0]).toBe('n1')
+    expect(heldBy()).toBe(0)
+    await scrollList(250)
+    server.answers['GET /feed'] = { ...listOf('n2', 'n1', ...first.slice(0, 18)), nextCursor: 'm03' }
+    await pull()
+    expect(heldBy()).toBe(100)
+  })
+
+  // An iPhone takes the cursor from a field in a list that gets another part above it, as it did once one scrolled.
+  test('find the list with the same parts at its top and further down', async () => {
+    await feed({ 'GET /feed': older })
+    expect(heldBy()).toBe(0)
+    await scrollList(500)
+    expect(heldBy()).toBe(0)
+  })
+
   test('begin the page anew once more have come than are read at a time', async () => {
     const { server } = await feed({ 'GET /feed': older })
     await scrollList(500)
@@ -183,7 +312,7 @@ describe('new posts', () => {
 })
 
 describe('come back to', () => {
-  const answers = { 'GET /feed': listOf('one'), 'GET /friends': none, 'GET /posts/one': postOf({ id: 'one' }) }
+  const answers = { 'GET /feed': listOf('one'), 'GET /friends': none, ...pageOf(postOf({ id: 'one' })) }
   const reads = (server: { requests: () => string[] }) => server.requests().filter((asked) => asked.startsWith('GET /feed')).length
 
   test('is read again, as on the web, while what it shows stays', async () => {
@@ -220,7 +349,7 @@ describe('come back to', () => {
   test('has no post that was deleted on its own page', async () => {
     const mine = postOf({ id: 'one', author: olena, content: '<p>one</p>', may: { delete: true } })
     const old = { ...listOf('two'), items: [postOf({ id: 'two', content: '<p>two</p>' }), mine] }
-    const { server, app } = await feed({ 'GET /feed': old, 'GET /posts/one': mine, 'DELETE /posts/one': null })
+    const { server, app } = await feed({ 'GET /feed': old, ...pageOf(mine), 'DELETE /posts/one': null })
     await go('/p/one')
     await press('Post actions')
     await press('Delete post')
@@ -277,6 +406,17 @@ test('a link in a post to a page of the own server opens in the app', async () =
   })
   await fireEvent.press(page().getByRole('link', { name: address }))
   expect(app.path()).toBe('/g/choir')
+})
+
+test('a post that was liked is so when it comes back into view', async () => {
+  const items = [postOf(), postOf({ id: 'p2', wall: choir, likes: { count: 5, liked: false } })]
+  await feed({ 'GET /feed': { items, nextCursor: null }, 'PUT /posts/p1/like': { count: 3, liked: true } })
+  await press('Like, 2 likes')
+  await press('Groups')
+  expect(page().queryByRole('button', { name: /^Like, 3/ })).toBeNull()
+  await press('All')
+  expect(page().getByRole('button', { name: 'Like, 3 likes' })).toBeSelected()
+  expect(page().getByRole('button', { name: 'Like, 5 likes' })).not.toBeSelected()
 })
 
 test('what the viewer does with a post stays with it, not with its place in the list', async () => {

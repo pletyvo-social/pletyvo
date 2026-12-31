@@ -13,19 +13,17 @@ import { Text } from './Text'
 export type Option<T extends string> = { value: T; label: string; hint?: string; disabled?: boolean }
 
 type ChoiceProps<T extends string> = {
-  /** What is chosen, for a screen reader: the heading above says it to the others. */
-  label: string
   value: T
   options: readonly Option<T>[]
   onChange: (value: T) => void
 }
 
-/** One of several, all of them in view. */
-export function Choice<T extends string>({ label, value, options, onChange }: ChoiceProps<T>) {
+/** One of several, all of them in view. What is chosen here, a heading above it says to everyone: no screen reader reads the name of a group. */
+export function Choice<T extends string>({ value, options, onChange }: ChoiceProps<T>) {
   const styles = useStyles()
   const growth = useGrowth()
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label}>
+    <View accessibilityRole="radiogroup">
       {options.map((option) => {
         const checked = option.value === value
         return (
@@ -50,7 +48,7 @@ export function Choice<T extends string>({ label, value, options, onChange }: Ch
 }
 
 /** One of several in little room: a field with what is chosen, and the rest in a sheet. */
-export function Select<T extends string>({ label, value, options, onChange, disabled }: ChoiceProps<T> & { disabled?: boolean }) {
+export function Select<T extends string>({ label, value, options, onChange, disabled }: ChoiceProps<T> & { label: string; disabled?: boolean }) {
   const styles = useStyles()
   const [open, setOpen] = useState(false)
   const chosen = options.find((option) => option.value === value)?.label ?? ''
@@ -72,7 +70,6 @@ export function Select<T extends string>({ label, value, options, onChange, disa
       </View>
       <Sheet title={label} open={open} onClose={() => setOpen(false)}>
         <Choice
-          label={label}
           value={value}
           options={options}
           onChange={(picked) => {

@@ -1,8 +1,12 @@
 import type { BottomSheetProps } from '@expo/ui/community/bottom-sheet'
 import type { HcaptchaProps } from '@hcaptcha/react-native-hcaptcha/Hcaptcha'
+import type { DocumentPickerAsset, DocumentPickerResult } from 'expo-document-picker'
+import type { ImageLoadOptions, SaveOptions } from 'expo-image-manipulator'
+import type { ImagePickerAsset, ImagePickerResult } from 'expo-image-picker'
 import type { SecureStoreOptions } from 'expo-secure-store'
 import type { VideoPlayer, VideoSource, VideoViewProps } from 'expo-video'
 import {
+  AccessibilityInfo,
   Alert,
   type AlertButton,
   AppState,
@@ -10,6 +14,9 @@ import {
   Dimensions,
   Linking,
   type MeasureInWindowOnSuccessCallback,
+  Platform,
+  ScrollView,
+  TextInput,
   View,
 } from 'react-native'
 import type { IKeyboardState } from 'react-native-keyboard-controller'
@@ -21,13 +28,33 @@ import type { IKeyboardState } from 'react-native-keyboard-controller'
  * the phone kept stays.
  */
 
+/** What a person has on the phone, or takes with its camera, to choose from: a name or a type of `null` is one the phone doesn't tell. */
+export type OnPhone = {
+  name?: string | null
+  type?: string | null
+  /** In bytes. */
+  size?: number
+  width?: number
+  height?: number
+  /** A video's length. */
+  seconds?: number
+  /** It says that it is a picture or a video, and isn't one. */
+  broken?: boolean
+}
+
 const mockSecrets = new Map<string, string>()
 const mockSettings = new Map<string, string>()
 /** How each secret was asked for. */
 const mockAsked: (SecureStoreOptions | undefined)[] = []
-const mockState = { locked: false, full: false, languages: ['uk'], keyboard: 0, top: 0, left: 0, right: 0, splash: true, copied: null as string | null, scrolled: 0 }
-/** What the phone can't do at the moment. */
-const mockBroken = new Set<'clipboard' | 'downloads'>()
+const mockState = { locked: false, full: false, languages: ['uk'], keyboard: 0, top: 0, bottom: 0, left: 0, right: 0, splash: true, copied: null as string | null, scrolled: 0, copying: null as Promise<void> | null, reader: false }
+/** What the phone can't do at the moment, or doesn't let the app do. */
+const mockBroken = new Set<'clipboard' | 'downloads' | 'camera' | 'camera access' | 'picker'>()
+/** What the person chooses each time one of the system's pickers opens, the next one first. */
+const mockChoices: OnPhone[][] = []
+/** What the system's pickers were opened for. */
+const mockPickers: Record<string, unknown>[] = []
+/** What is in the copies that the app has, by address. */
+const mockPicked = new Map<string, OnPhone>()
 /** Told when the keyboard opens or closes. */
 const mockWatching = new Set<() => void>()
 /** The sheets on the screen, the top one last. */
@@ -46,8 +73,14 @@ const mockVideos = new Map<VideoPlayer, { address: string; props: Partial<VideoV
 const questions: { title: string; body: string; buttons: AlertButton[] }[] = []
 /** The addresses that went to the browser. */
 const opened: string[] = []
-/** Told when the app goes to the back or comes to the front. */
-const watchingApp = new Set<(state: AppStateStatus) => void>()
+/** Told when a screen reader is turned on or off. */
+const watchingReader = new Set<(on: boolean) => void>()
+/** Told when the app goes to the back or comes to the front, and when another window comes over its own or goes. */
+const watchingApp = {
+  change: new Set<(state: AppStateStatus) => void>(),
+  blur: new Set<(state: AppStateStatus) => void>(),
+  focus: new Set<(state: AppStateStatus) => void>(),
+}
 
 jest.mock('expo-secure-store', () => {
   const answer = async <T>(options: SecureStoreOptions | undefined, work: () => T) => {
@@ -103,6 +136,9 @@ jest.mock('expo-file-system', () => {
   class File extends Entry {
     get name() {
       return path.basename(this.path)
+    }
+    get size() {
+      return fs.statSync(this.path).size
     }
     /** What an address gives is the address itself. */
     static async downloadFileAsync(address: string, to: File) {
@@ -168,8 +204,21 @@ jest.mock('react-native-keyboard-controller', () => {
     mockWatching.add(tell)
     return () => mockWatching.delete(tell)
   }
+  const parts = jest.requireActual<typeof import('react-native-keyboard-controller')>('react-native-keyboard-controller/jest')
   return {
-    ...jest.requireActual('react-native-keyboard-controller/jest'),
+    ...parts,
+    KeyboardController: {
+      ...parts.KeyboardController,
+      isVisible: () => mockState.keyboard > 0,
+      state: () => ({ ...parts.KeyboardController.state(), height: mockState.keyboard }),
+    },
+    KeyboardEvents: {
+      addListener(name: string, tell: (event: { height: number }) => void) {
+        if (name !== 'keyboardWillShow') throw new Error(`The stand-in for the keyboard does not tell of ${name}.`)
+        const remove = watch(() => mockState.keyboard > 0 && tell({ height: mockState.keyboard }))
+        return { remove }
+      },
+    },
     useKeyboardState: <T>(pick: (state: Pick<IKeyboardState, 'height' | 'isVisible'>) => T) => {
       const height = useSyncExternalStore(watch, () => mockState.keyboard)
       return pick({ height, isVisible: height > 0 })
@@ -179,7 +228,7 @@ jest.mock('react-native-keyboard-controller', () => {
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
-  useSafeAreaInsets: () => ({ top: mockState.top, bottom: 0, left: mockState.left, right: mockState.right }),
+  useSafeAreaInsets: () => ({ top: mockState.top, bottom: mockState.bottom, left: mockState.left, right: mockState.right }),
 }))
 
 // A page of hCaptcha's in a web view. It gives a token, or says what came of it.
@@ -195,9 +244,95 @@ jest.mock('@hcaptcha/react-native-hcaptcha/Hcaptcha', () => {
   return { __esModule: true, default: Hcaptcha }
 })
 
+/** A copy of what was chosen, in the folder of whoever copied it. */
+function mockCopyOf(file: OnPhone, folder: string, ending: string): string {
+  const { Directory, File, Paths } = jest.requireMock<typeof import('expo-file-system')>('expo-file-system')
+  const place = new Directory(Paths.cache, folder)
+  place.create({ intermediates: true, idempotent: true })
+  const copy = new File(place, `${mockPicked.size + 1}-${Math.random().toString(36).slice(2)}.${ending}`)
+  copy.writeSync(file.name ?? 'without a name')
+  mockPicked.set(copy.uri, file)
+  return copy.uri
+}
+
+/** A picker of the system's opens, and closes again with what the person chose. */
+async function mockChoose(options: Record<string, unknown>): Promise<OnPhone[] | null> {
+  mockPickers.push(options)
+  await mockState.copying
+  if (mockBroken.has('picker')) throw new Error('Could not load the file')
+  return mockChoices.shift() ?? null
+}
+
+jest.mock('expo-image-picker', () => {
+  const answer = (files: OnPhone[] | null): ImagePickerResult =>
+    files
+      ? {
+          canceled: false,
+          assets: files.map((file): ImagePickerAsset => ({
+            uri: mockCopyOf(file, 'ImagePicker', file.name?.split('.').at(-1) ?? (file.seconds === undefined ? 'jpg' : 'mp4')),
+            type: file.seconds === undefined ? 'image' : 'video',
+            width: file.width ?? 0,
+            height: file.height ?? 0,
+            fileName: file.name ?? null,
+            fileSize: file.size,
+            mimeType: file.type ?? undefined,
+            duration: file.seconds === undefined ? null : file.seconds * 1000,
+          })),
+        }
+      : { canceled: true, assets: null }
+  return {
+    requestCameraPermissionsAsync: async () => ({ granted: !mockBroken.has('camera access') }),
+    launchImageLibraryAsync: async (options: object) => answer(await mockChoose({ from: 'library', ...options })),
+    launchCameraAsync: async (options: object) => {
+      if (mockBroken.has('camera')) throw new Error('Camera not available on simulator')
+      return answer(await mockChoose({ from: 'camera', ...options }))
+    },
+  }
+})
+
+jest.mock('expo-document-picker', () => ({
+  getDocumentAsync: async (options: object): Promise<DocumentPickerResult> => {
+    const files = await mockChoose({ from: 'files', ...options })
+    if (!files) return { canceled: true, assets: null }
+    const assets = files.map((file): DocumentPickerAsset => ({
+      uri: mockCopyOf(file, 'DocumentPicker', file.name?.split('.').at(-1) ?? 'bin'),
+      name: file.name ?? '',
+      size: file.size,
+      mimeType: file.type ?? undefined,
+      lastModified: 0,
+    }))
+    return { canceled: false, assets }
+  },
+}))
+
+// A picture made anew is a file that says of what, how large at most, and how well.
+jest.mock('expo-image-manipulator', () => ({
+  SaveFormat: { JPEG: 'jpeg' },
+  ImageManipulator: {
+    manipulate: (uri: string, { maxWidth, maxHeight }: ImageLoadOptions = {}) => ({
+      renderAsync: async () => {
+        const file = mockPicked.get(uri)
+        if (!file || file.broken) throw new Error('Could not load the image')
+        const scale = Math.min(1, (maxWidth ?? Infinity) / (file.width ?? 1), (maxHeight ?? Infinity) / (file.height ?? 1))
+        const [width, height] = [file.width ?? 1, file.height ?? 1].map((side) => Math.round(side * scale))
+        const saveAsync = async ({ format, compress }: SaveOptions) => {
+          const made = { name: `${format} of ${file.name}, ${width} × ${height}, at ${compress}`, type: 'image/jpeg', width, height }
+          return { uri: mockCopyOf(made, 'ImageManipulator', 'jpg'), width, height }
+        }
+        return { width, height, saveAsync }
+      },
+    }),
+  },
+}))
+
 jest.mock('expo-image', () => {
   const real = jest.requireActual<typeof import('expo-image')>('expo-image')
   Object.assign(real.Image, {
+    loadAsync: async (uri: string) => {
+      const file = mockPicked.get(uri)
+      if (!file || file.broken) throw new Error('Could not load the image')
+      return { width: file.width ?? 1, height: file.height ?? 1, scale: 1 }
+    },
     clearMemoryCache: async () => mockCleared.push('memory') > 0,
     clearDiskCache: async () => mockCleared.push('disk') > 0,
   })
@@ -245,7 +380,20 @@ jest.mock('expo-video', () => {
     })
     return createElement(View, { testID: 'video', ...props } as object)
   }
-  return { ...real, useVideoPlayer, VideoView }
+  /** One outside of the screen, for what the app wants to know of a file. It says how that went a moment later. */
+  function createVideoPlayer(source: VideoSource) {
+    const player = real.createVideoPlayer(source)
+    const file = mockPicked.get(addressOf(source))
+    Object.assign(player, { status: 'loading', generateThumbnailsAsync: async () => [{ still: addressOf(source) }] })
+    void Promise.resolve().then(() => {
+      const known = file && !file.broken
+      if (known) Object.assign(player, { duration: file.seconds, videoTrack: { size: { width: file.width, height: file.height } } })
+      Object.assign(player, { status: known ? 'readyToPlay' : 'error' })
+      player.emit('statusChange', { status: player.status, oldStatus: 'loading' })
+    })
+    return player
+  }
+  return { ...real, createVideoPlayer, useVideoPlayer, VideoView }
 })
 
 jest.mock('expo-splash-screen', () => ({
@@ -256,17 +404,28 @@ jest.mock('expo-splash-screen', () => ({
   },
 }))
 
-// Where a view is, for what asks: all are at one place, which scrolls.
-Object.assign((View as unknown as { prototype: object }).prototype, {
-  measureInWindow: (tell: MeasureInWindowOnSuccessCallback) => tell(0, 100 - mockState.scrolled, 300, 200),
-})
+// Where a view is, for what asks: all are at one place, which scrolls with the page around them.
+const measured = (part: unknown, top: () => number, height: number) =>
+  Object.assign((part as { prototype: object }).prototype, {
+    measureInWindow: (tell: MeasureInWindowOnSuccessCallback) => tell(0, top(), 300, height),
+  })
+measured(View, () => 100 - mockState.scrolled, 200)
+measured(ScrollView, () => 0, 300)
 
 Alert.alert = (title, body, buttons) => void questions.push({ title: title ?? '', body: body ?? '', buttons: buttons ?? [] })
 Linking.openURL = async (address) => void opened.push(address)
+Linking.openSettings = async () => void opened.push('settings')
+AccessibilityInfo.isScreenReaderEnabled = async () => mockState.reader
+AccessibilityInfo.addEventListener = ((type: string, listener: (on: boolean) => void) => {
+  if (type === 'screenReaderChanged') watchingReader.add(listener)
+  return { remove: () => void watchingReader.delete(listener) }
+}) as typeof AccessibilityInfo.addEventListener
 AppState.addEventListener = (type, listener) => {
+  if (type === 'memoryWarning' || (type !== 'change' && Platform.OS === 'ios')) throw new Error(`This phone does not tell of ${type}.`)
   const heard = listener as (state: AppStateStatus) => void
-  if (type === 'change') watchingApp.add(heard)
-  return { remove: () => void watchingApp.delete(heard) } as ReturnType<typeof AppState.addEventListener>
+  const watching = watchingApp[type as keyof typeof watchingApp]
+  watching.add(heard)
+  return { remove: () => void watching.delete(heard) } as ReturnType<typeof AppState.addEventListener>
 }
 
 // Jest leaves the app's settings empty where they are made by a program.
@@ -315,11 +474,23 @@ export const phone = {
   puts: (state: 'background' | 'active' | 'inactive') =>
     tell(() => {
       AppState.currentState = state
-      for (const heard of [...watchingApp]) heard(state)
+      for (const heard of [...watchingApp.change]) heard(state)
+    }),
+  /** Another window comes in front of the app's own, or leaves it, as Android's sheets and dialogs do. */
+  covers: (covered: boolean) =>
+    tell(() => {
+      for (const heard of [...watchingApp[covered ? 'blur' : 'focus']]) heard('active')
+    }),
+  /** A screen reader is turned on or off. */
+  reads: (on: boolean) =>
+    tell(() => {
+      mockState.reader = on
+      for (const heard of [...watchingReader]) heard(on)
     }),
   /** The size of its screen, of what the system or the camera takes at its edges, and of the text that is set in it. */
   window({
     top = mockState.top,
+    bottom = mockState.bottom,
     left = mockState.left,
     right = mockState.right,
     ...size
@@ -328,10 +499,11 @@ export const phone = {
     width?: number
     fontScale?: number
     top?: number
+    bottom?: number
     left?: number
     right?: number
   }) {
-    Object.assign(mockState, { top, left, right })
+    Object.assign(mockState, { top, bottom, left, right })
     const window = { ...Dimensions.get('window'), ...size }
     Dimensions.set({ window, screen: window })
   },
@@ -369,14 +541,25 @@ export const phone = {
   splash: () => mockState.splash,
   /** The caches of pictures that were emptied. */
   cleared: () => [...mockCleared],
-  /** The addresses that went to the browser. */
+  /** The addresses that went to the browser, or `settings`: the phone's page about the app. */
   opened: () => [...opened],
   /** What was copied last. */
   copied: () => mockState.copied,
   /** What was handed to the system's sheet for sharing. */
   shared: () => [...mockShared],
-  /** From now on the phone can't do this. */
-  breaks: (part: 'clipboard' | 'downloads') => void mockBroken.add(part),
+  /** The next picker of the system's that opens is where the person chooses these; one without any closes with nothing chosen. */
+  chooses: (...files: OnPhone[]) => void mockChoices.push(files),
+  /** What the system's pickers were opened for, one after another. */
+  pickers: () => [...mockPickers],
+  /** The pickers' copies are ready only then: a video from the cloud, say. */
+  copying: (ready: Promise<void>) => void (mockState.copying = ready),
+  /** The copies of what was chosen that are still on the phone, by what they are of. */
+  copies: () => {
+    const { File } = jest.requireMock<typeof import('expo-file-system')>('expo-file-system')
+    return [...mockPicked].filter(([uri]) => new File(uri).exists).map(([, { name }]) => name)
+  },
+  /** From now on the phone can't do this, or doesn't let the app do it. */
+  breaks: (part: 'clipboard' | 'downloads' | 'camera' | 'camera access' | 'picker') => void mockBroken.add(part),
   /** And can again. */
   mends: () => mockBroken.clear(),
   /** Everything on the screen moves up by this much. */
@@ -404,14 +587,20 @@ export const phone = {
     mockSecrets.clear()
     mockSettings.clear()
     mockBroken.clear()
-    for (const list of [mockAsked, mockCleared, mockShared, questions, opened]) list.length = 0
+    mockPicked.clear()
+    for (const list of [mockAsked, mockCleared, mockShared, mockChoices, mockPickers, questions, opened]) list.length = 0
     mockState.locked = false
     mockState.full = false
     mockState.languages = ['uk']
     mockState.splash = true
     mockState.copied = null
     mockState.scrolled = 0
+    mockState.copying = null
+    mockState.reader = false
     AppState.currentState = 'active'
-    phone.window({ ...upright, top: 0, left: 0, right: 0 })
+    jest.mocked<() => void>(TextInput.prototype.focus).mockClear()
+    jest.mocked(AccessibilityInfo.sendAccessibilityEvent).mockClear()
+    jest.mocked(AccessibilityInfo.announceForAccessibilityWithOptions).mockClear()
+    phone.window({ ...upright, top: 0, bottom: 0, left: 0, right: 0 })
   },
 }

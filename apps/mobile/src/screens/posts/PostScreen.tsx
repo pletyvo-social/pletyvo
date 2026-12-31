@@ -8,22 +8,26 @@ import { open } from '../../shell/open'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { LoadState } from '../../ui/LoadState'
+import { leadReader } from '../../ui/reader'
 import { Screen } from '../../ui/Screen'
 import { Text } from '../../ui/Text'
 import { deleteEverywhere } from './deleted'
 import { PostCard } from './PostCard'
+import { ThreadsOf, useThreads } from './threads'
 
-/** One post on a page of its own. */
+/** One post on a page of its own, with its comments open. */
 export function PostScreen({ id }: { id: string }) {
   const { t } = useTranslation()
   const { loaded, restart, refreshOrThrow } = useRead(['post', id], () => getPost(id))
   const page = useNavigation()
   const [gone, setGone] = useState(false)
+  const { threads, ...comments } = useThreads(id)
 
   /** What was here before isn't shown any longer once its author has deleted it, or hidden it from this person. */
   async function refresh() {
     try {
       await refreshOrThrow()
+      await comments.refreshOrThrow()
     } catch (error) {
       if (!isMissing(error)) throw error
       setGone(true)
@@ -51,15 +55,18 @@ export function PostScreen({ id }: { id: string }) {
           onRetry={restart}
         />
       ) : (
-        <PostCard
-          post={loaded.data}
-          onDelete={async (post) => {
-            await deleteEverywhere(post)
-            // The person may have gone on to another page meanwhile: they stay there.
-            if (page.isFocused()) router.back()
-            else setGone(true)
-          }}
-        />
+        <ThreadsOf threads={threads} posts={[loaded.data]}>
+          <PostCard
+            post={loaded.data}
+            onDelete={async (post) => {
+              await deleteEverywhere(post)
+              leadReader(null, t('post.delete.done'))
+              // The person may have gone on to another page meanwhile: they stay there.
+              if (page.isFocused()) router.back()
+              else setGone(true)
+            }}
+          />
+        </ThreadsOf>
       )}
     </Screen>
   )

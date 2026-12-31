@@ -14,6 +14,7 @@ test('a heading grows less than what one reads, so that a long word still fits',
     <>
       <Text size="heading">соцмережа</Text>
       <Text size="big">Налаштування</Text>
+      <Text size="title">Повідомлення</Text>
     </>,
   )
   const most = (words: string) => screen.getByText(words).props.maxFontSizeMultiplier as number
@@ -22,6 +23,8 @@ test('a heading grows less than what one reads, so that a long word still fits',
   expect(20 * most('соцмережа')).toBeLessThan(56)
   expect(24 * most('Налаштування')).toBeGreaterThan(20 * most('соцмережа'))
   expect(24 * most('Налаштування')).toBeLessThan(56)
+  // A sheet has its cross beside its title.
+  expect(17 * most('Повідомлення')).toBeLessThan(38)
 })
 
 test('a part of a line keeps the size and colour of the line, unless it says otherwise', async () => {

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { space } from '../theme/sizes'
 import { themed } from '../theme/themed'
 import { IconButton } from './Button'
+import { pageCovered } from './reader'
 import { COLUMN } from './sides'
 import { InSheet, Text } from './Text'
 
@@ -21,6 +22,8 @@ type Props = {
   tall?: boolean
   /** It has left the screen. Only then can another sheet or a question open. */
   onClosed?: () => void
+  /** The main thing to do in it: it stays in view, under what scrolls. */
+  foot?: ReactNode
   children: ReactNode
 }
 
@@ -32,19 +35,20 @@ const EDGES = 40
  * is written, open or not: taken away while open, it would vanish at once.
  * A closed one is nothing at all, so each post of a list may have its own.
  */
-export function Sheet({ title, open, onClose, busy = false, tall = false, onClosed, children }: Props) {
+export function Sheet({ title, open, onClose, busy = false, tall = false, onClosed, foot, children }: Props) {
   const { t } = useTranslation()
   const styles = useStyles()
   const { width, height } = useWindowDimensions()
   const { top, bottom } = useSafeAreaInsets()
   const keyboard = useKeyboardState((state) => state.height)
   const [head, setHead] = useState(0)
+  const [under, setUnder] = useState(0)
   const sheet = useRef<BottomSheetModal>(null)
   /** From its first opening until it has slid away. */
   const [there, setThere] = useState(open)
   if (open && !there) setThere(true)
   /** What is left for it above the keyboard: without a limit the title and the cross would leave the screen. */
-  const room = Math.min(height * 0.75, height - top - keyboard - head - EDGES)
+  const room = Math.min(height * 0.75, height - top - keyboard - head - (foot ? under : 0) - EDGES)
   /** On its side an iPhone gives each sheet the whole screen, and would show what is in it in the middle. */
   const whole = Platform.OS === 'ios' && width > height && { minHeight: height - top - bottom - EDGES }
 
@@ -52,6 +56,12 @@ export function Sheet({ title, open, onClose, busy = false, tall = false, onClos
     if (open) sheet.current?.present()
     else sheet.current?.dismiss()
   }, [open])
+
+  useEffect(() => {
+    if (!there) return
+    pageCovered(true)
+    return () => pageCovered(false)
+  }, [there])
 
   if (!there) return null
   const content = <InSheet value={true}>{children}</InSheet>
@@ -87,6 +97,11 @@ export function Sheet({ title, open, onClose, busy = false, tall = false, onClos
             {content}
           </ScrollView>
         )}
+        {foot && (
+          <View testID="sheet foot" style={styles.foot} onLayout={({ nativeEvent }) => setUnder(nativeEvent.layout.height)}>
+            {foot}
+          </View>
+        )}
       </View>
     </BottomSheetModal>
   )
@@ -99,4 +114,5 @@ const useStyles = themed((color) => ({
   head: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingLeft: space[4], paddingRight: space[1] },
   title: { flex: 1 },
   content: { gap: space[3], paddingHorizontal: space[4], paddingTop: space[1], paddingBottom: space[4] },
+  foot: { gap: space[2], paddingHorizontal: space[4], paddingTop: space[3], paddingBottom: space[4], borderTopWidth: 1, borderColor: color.border },
 }))

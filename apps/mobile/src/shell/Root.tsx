@@ -1,6 +1,6 @@
 import type { Theme } from '@pletyvo/core/themes'
 import { DefaultTheme, Stack, ThemeProvider as RouterTheme, usePathname } from 'expo-router'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { StyleSheet } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -8,6 +8,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller'
 import '../i18n'
 import { ThemeProvider, useTheme } from '../theme/ThemeProvider'
 import { Questions } from '../ui/Questions'
+import { watchReader } from '../ui/reader'
 import { useBar } from './bar'
 import { NoAnswer, Starting } from './NoAnswer'
 import { SessionProvider, useSession } from './Session'
@@ -15,6 +16,7 @@ import { useSplashLimit } from './splash'
 
 /** The whole app: what every page needs around it, and which pages there are for whoever holds the phone. */
 export function Root() {
+  useEffect(watchReader, [])
   return (
     <GestureHandlerRootView style={styles.root}>
       <KeyboardProvider>

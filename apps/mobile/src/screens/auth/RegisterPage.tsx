@@ -38,7 +38,6 @@ function SignUp() {
 
 function RegisterForm() {
   const { t, i18n } = useTranslation()
-  const styles = useStyles()
   const server = useInstance()
   const { entered } = useSession()
   const { busy, during } = useServer()
@@ -176,7 +175,7 @@ function RegisterForm() {
               {errorAt(errors.rules)}
             </LiveText>
           )}
-          <Button variant="quiet" size="sm" style={styles.read} onPress={() => setReading(true)}>
+          <Button variant="quiet" size="sm" flush onPress={() => setReading(true)}>
             {t('auth.serverRules')}
           </Button>
           <RulesSheet
@@ -250,7 +249,6 @@ function Closed() {
 }
 
 const useStyles = themed((color) => ({
-  read: { alignSelf: 'flex-start', marginLeft: -14 },
   other: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', marginBottom: -space[2] },
   circle: {
     width: 52,

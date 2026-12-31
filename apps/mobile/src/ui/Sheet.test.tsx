@@ -1,8 +1,9 @@
-import { act, fireEvent, screen, userEvent } from '@testing-library/react-native'
+import { act, fireEvent, screen, userEvent, waitFor, within } from '@testing-library/react-native'
 import { useState } from 'react'
 import { Platform, StyleSheet } from 'react-native'
 import { phone } from '../test/phone'
-import { show } from '../test/show'
+import { PATIENTLY, show } from '../test/show'
+import { readerLooks } from './reader'
 import { Sheet } from './Sheet'
 import { Text } from './Text'
 
@@ -29,6 +30,14 @@ beforeEach(() => closed.mockClear())
 afterEach(() => {
   jest.restoreAllMocks()
   phone.reset()
+})
+
+test('keeps a screen reader in it, and leaves it a moment to find its place in the page', async () => {
+  await show(<Page />)
+  expect(readerLooks()).toBe(true)
+  await act(async () => phone.back())
+  expect(readerLooks()).toBe(true)
+  await waitFor(() => expect(readerLooks()).toBe(false), PATIENTLY)
 })
 
 test('shows its title and what is in it while it is open', async () => {
@@ -97,6 +106,20 @@ test('what is in it scrolls in the room that the keyboard leaves, so its title s
   await act(async () => phone.keyboard(260))
   expect(roomOf()).toBeLessThanOrEqual(667 - 20 - 260 - 44)
   expect(roomOf()).toBeGreaterThan(280)
+})
+
+test('the main thing to do in it stays in view under what scrolls, also over the keyboard', async () => {
+  phone.window({ height: 667, top: 20 })
+  await show(
+    <Sheet title="Нова група" open onClose={closed} foot={<Text>Створити</Text>}>
+      <Text>Назва</Text>
+    </Sheet>,
+  )
+  expect(within(screen.getByTestId('sheet')).queryByText('Створити')).toBeNull()
+  await fireEvent(screen.getByTestId('sheet head'), 'layout', { nativeEvent: { layout: { height: 44 } } })
+  await fireEvent(screen.getByTestId('sheet foot'), 'layout', { nativeEvent: { layout: { height: 68 } } })
+  await act(async () => phone.keyboard(260))
+  expect(StyleSheet.flatten(screen.getByTestId('sheet').props.style).maxHeight).toBeLessThanOrEqual(667 - 20 - 260 - 44 - 68)
 })
 
 test('on an iPhone that lies on its side, where the system gives it the whole screen, it begins at the top, in a column', async () => {

@@ -54,7 +54,17 @@ export async function shareAddress(address: string): Promise<void> {
   await shareAsync(file.uri, { mimeType: ending && `image/${ending.toLowerCase().replace('jpg', 'jpeg')}` })
 }
 
-/** Deletes the files of every chat and what was shared: as the app starts, since it may have been killed, and as the person signs out. */
+/** Where the system's pickers and the maker of JPEGs put the app's copies of what was chosen. */
+const chosen = () => ['ImagePicker', 'DocumentPicker', 'ImageManipulator'].map((name) => new Directory(Paths.cache, name))
+
+/** Deletes the app's copy of a file that was chosen. Nothing else, and none that is gone already. */
+export function letGoOf(uri: string): void {
+  if (uri.includes('/../') || !chosen().some((folder) => uri.startsWith(`${folder.uri.replace(/\/$/, '')}/`))) return
+  const copy = new DiskFile(uri)
+  if (copy.exists) copy.delete()
+}
+
+/** Deletes the files of every chat, what was shared, and what was chosen: as the app starts, since it may have been killed, and as the person signs out. */
 export function emptyFiles(): void {
-  for (const folder of [chats(), handed()]) if (folder.exists) folder.delete()
+  for (const folder of [chats(), handed(), ...chosen()]) if (folder.exists) folder.delete()
 }

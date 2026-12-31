@@ -83,6 +83,31 @@
       "copy": "Copy address",
       "copied": "Address copied.",
       "copyFailed": "Couldn't copy the address."
-    }
+    },
+    "unsent": {
+      "title": "Sign out?",
+      "body": "What you've written and haven't sent will be lost."
+    },
+    "pick": {
+      "library": "Choose from the library",
+      "photo": "Take a photo",
+      "video": "Record a video",
+      "file": "Choose a file",
+      "preparing": "Preparing…",
+      "noAccess": {
+        "title": "No access to the camera",
+        "body": "Allow it for Pletyvo in the phone's settings.",
+        "settings": "Settings"
+      },
+      "noCamera": "Couldn't open the camera.",
+      "failed": "Couldn't get it from the phone. Try again."
+    },
+    "audience": "Who will see the post",
+    "published": "Published.",
+    "commented": "Comment sent.",
+    "commentDeleted": "Comment deleted.",
+    "commentActions": "Actions for {{name}}'s comment",
+    "expanded": "expanded",
+    "collapsed": "collapsed"
   }
 }

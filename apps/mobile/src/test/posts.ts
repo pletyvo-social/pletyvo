@@ -1,4 +1,5 @@
-import type { ActorSummary, GroupSummary, Image, PendingPost, Post, SharedPost } from '@pletyvo/types'
+import type { ActorSummary, Comment, GroupSummary, Image, PendingPost, Post, SharedPost } from '@pletyvo/types'
+import type { Answers } from './server'
 
 /* People and posts of the server that server.ts plays: it is `olena`'s, on `pletyvo.net.ua`. */
 
@@ -66,6 +67,28 @@ export const sharedOf = (more: Partial<SharedPost> = {}): SharedPost => {
   })
   return { id, url, author, wall, content, media, createdAt, editedAt, ...more }
 }
+
+/** A comment of Taras's under the post `p1`, an hour old. A bigger id is newer. */
+export const commentOf = ({ may, ...more }: Partial<Comment> & { may?: Partial<Comment['permissions']> } = {}): Comment => ({
+  id: 'c1',
+  postId: 'p1',
+  author: taras,
+  writtenBy: null,
+  content: '<p>Well said</p>',
+  media: [],
+  createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+  editedAt: null,
+  likes: { count: 0, liked: false },
+  reactions: { items: [] },
+  permissions: { edit: false, delete: false, ...may },
+  ...more,
+})
+
+/** What the page of a post asks for: the post, and its comments, given here the oldest first. */
+export const pageOf = (post: Post, ...comments: Comment[]): Answers => ({
+  [`GET /posts/${post.id}`]: post,
+  [`GET /posts/${post.id}/comments`]: { items: comments.toReversed(), nextCursor: null },
+})
 
 export const pictureOf = (id: string, more: Partial<Image> = {}): Image => ({
   id,

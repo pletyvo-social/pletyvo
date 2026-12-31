@@ -418,7 +418,6 @@ function Words({ caption, altText, onRoom }: WordsProps) {
       {long && (
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ expanded: open }}
           onPress={() => setOpen(!open)}
           style={({ pressed }) => [styles.more, pressed && pressedStyle]}
         >

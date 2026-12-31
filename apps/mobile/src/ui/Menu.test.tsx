@@ -32,3 +32,15 @@ test('does nothing when it is closed without a pick', async () => {
   expect(screen.queryByRole('button', { name: 'Видалити' })).toBeNull()
   expect(remove).not.toHaveBeenCalled()
 })
+
+test('its button can stand among small ones, or at an edge', async () => {
+  phone.window({ fontScale: 1 })
+  await show(
+    <>
+      <Menu label="Among" items={[]} small />
+      <Menu label="At the edge" items={[]} edge="end" />
+    </>,
+  )
+  expect(screen.getByRole('button', { name: 'Among' })).toHaveStyle({ minWidth: 0, minHeight: 32 })
+  expect(screen.getByRole('button', { name: 'At the edge' })).toHaveStyle({ minWidth: 32, minHeight: 44, alignItems: 'flex-end' })
+})

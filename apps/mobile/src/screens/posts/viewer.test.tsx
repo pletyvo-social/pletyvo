@@ -1,6 +1,7 @@
 import type { Image } from '@pletyvo/types'
 import { act, fireEvent, waitFor } from '@testing-library/react-native'
 import { AccessibilityInfo, StyleSheet } from 'react-native'
+import { KeyboardController } from 'react-native-keyboard-controller'
 import { getAnimatedStyle } from 'react-native-reanimated'
 import { clock, go, goBack, openApp, page, press, signedInBefore } from '../../test/app'
 import { phone } from '../../test/phone'
@@ -68,6 +69,12 @@ describe('what it shows', () => {
     for (let part = page().getByTestId('frame').parent; part && part.type !== 'RNSScreenStack'; part = part.parent)
       grounds.push(StyleSheet.flatten(part.props.style)?.backgroundColor)
     expect(grounds.filter((color) => color && color !== 'transparent')).toEqual([])
+  })
+
+  test('all of itself: the keyboard of a comment that was being written goes', async () => {
+    jest.mocked(KeyboardController.dismiss).mockClear()
+    await viewing()
+    expect(KeyboardController.dismiss).toHaveBeenCalledTimes(1)
   })
 
   test('three lines of long words, and all of them when asked', async () => {
@@ -201,7 +208,7 @@ describe('closing it', () => {
     await press('Close')
     await fireEvent.press(page().getByLabelText('Open photo 2 of 3'), { currentTarget: { id: 'the second' } })
     await press('Close')
-    expect(AccessibilityInfo.sendAccessibilityEvent).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'the second' }), 'focus')
+    await waitFor(() => expect(AccessibilityInfo.sendAccessibilityEvent).toHaveBeenCalledWith(expect.objectContaining({ id: 'the second' }), 'focus'))
   })
 
   test("with Android's back button", async () => {

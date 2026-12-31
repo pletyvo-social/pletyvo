@@ -19,9 +19,10 @@ const list = emojiEntries([
 let root: Root
 let picker: EmojiPicker
 
-function draw(lists: EmojiLists | undefined = { list, english }, username = 'olena', still = false) {
+type Ways = Parameters<typeof useEmojiPicker>[2]
+function draw(lists: EmojiLists | undefined = { list, english }, username = 'olena', ways?: Ways) {
   const Probe = () => {
-    picker = useEmojiPicker(lists, username, still)
+    picker = useEmojiPicker(lists, username, ways)
     return null
   }
   root = createRoot(document.createElement('div'))
@@ -54,6 +55,18 @@ describe('useEmojiPicker', () => {
     expect(picker.shown).toEqual([{ emoji: '🔥', name: 'вогонь' }])
   })
 
+  it('opens on the recent ones only once there are `enough` of them to choose from', () => {
+    act(() => picker.picked('🔥'))
+    act(() => root.unmount())
+    draw(undefined, undefined, { enough: 2 })
+    expect(picker.tab).toBe(0)
+    act(() => picker.picked('😀'))
+    expect(picker.tab).toBe(0)
+    act(() => root.unmount())
+    draw(undefined, undefined, { enough: 2 })
+    expect(picker.tab).toBe('recent')
+  })
+
   it('keeps those of each account apart', () => {
     act(() => picker.picked('🔥'))
     act(() => root.unmount())
@@ -72,7 +85,7 @@ describe('useEmojiPicker', () => {
     expect(shown()).toEqual(['😀', '🔥'])
 
     act(() => root.unmount())
-    draw(undefined, undefined, true)
+    draw(undefined, undefined, { still: true })
     act(() => picker.picked('🔥'))
     expect(shown()).toEqual(['😀', '🔥'])
     act(() => picker.openTab('recent'))

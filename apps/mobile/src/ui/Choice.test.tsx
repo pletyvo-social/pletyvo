@@ -12,8 +12,7 @@ afterEach(() => jest.restoreAllMocks())
 
 test('one of a group is chosen', async () => {
   const change = jest.fn()
-  await show(<Choice label="Хто бачить" value="all" options={audiences} onChange={change} />)
-  expect(screen.getByLabelText('Хто бачить').props.accessibilityRole).toBe('radiogroup')
+  await show(<Choice value="all" options={audiences} onChange={change} />)
   expect(screen.getByRole('button', { name: 'Усі' })).toBeSelected()
   const friends = screen.getByRole('button', { name: 'Друзі. Лише ті, кого ви додали' })
   expect(friends).not.toBeSelected()
@@ -43,7 +42,7 @@ test('Android has names of its own for them, and turns a switch by its whole lin
   const turn = jest.fn()
   await show(
     <>
-      <Choice label="Хто бачить" value="all" options={audiences} onChange={jest.fn()} />
+      <Choice value="all" options={audiences} onChange={jest.fn()} />
       <CheckRow label="Прийняти правила" checked onChange={jest.fn()} />
       <SwitchRow label="Сповіщення" hint="На цьому телефоні" on={false} onChange={turn} />
     </>,

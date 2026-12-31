@@ -1,3 +1,5 @@
+const { makeEmojiLists } = require('./emoji-lists')
+
 /** Jest for the app alone: React Native's own test tools need it. The packages have Vitest. */
 module.exports = {
   preset: 'jest-expo',
@@ -5,6 +7,7 @@ module.exports = {
   // Tests that run inside the app on a phone (scripts/device-tests.mjs), and what Expo makes.
   testPathIgnorePatterns: ['/node_modules/', '<rootDir>/device-tests/', '<rootDir>/ios/', '<rootDir>/android/', '<rootDir>/build/'],
   resolver: '<rootDir>/jest-resolver.js',
+  moduleNameMapper: Object.fromEntries(Object.entries(makeEmojiLists()).map(([name, file]) => [`^${name}$`, file])),
   setupFiles: ['react-native-gesture-handler/jestSetup', '@shopify/flash-list/jestSetup', '<rootDir>/src/test/phone.ts'],
   // What comes as ES modules or with Flow types is compiled for the tests.
   transformIgnorePatterns: [

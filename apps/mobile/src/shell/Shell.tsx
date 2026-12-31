@@ -107,7 +107,13 @@ function Tabs() {
       {TABS.map((tab) => {
         const { count, words } = waiting[tab] ?? { count: 0, words: [] }
         return (
-          <NativeTabs.Trigger key={tab} name={`(${tab})`} accessibilityLabel={[t(`nav.${tab}`), ...words].filter(Boolean).join(', ')}>
+          <NativeTabs.Trigger
+            key={tab}
+            name={`(${tab})`}
+            accessibilityLabel={[t(`nav.${tab}`), ...words].filter(Boolean).join(', ')}
+            // An iPhone's pages make room for the bar themselves (`PageScroll`).
+            disableAutomaticContentInsets={Platform.OS === 'ios'}
+          >
             <NativeTabs.Trigger.Icon src={icons[tab]} renderingMode="template" />
             <NativeTabs.Trigger.Label>{t(`nav.${tab}`)}</NativeTabs.Trigger.Label>
             {count > 0 && <NativeTabs.Trigger.Badge>{badgeText(count)}</NativeTabs.Trigger.Badge>}

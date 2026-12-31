@@ -1,6 +1,6 @@
 import { linkTarget, type LinkTarget } from '@pletyvo/core/linkTarget'
 import { parsePost, type PostParagraph } from '@pletyvo/core/postText'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { openLink } from '../shell/open'
 import { LinkSheet } from './LinkSheet'
@@ -16,8 +16,6 @@ const HOLD = 350
 type Props = {
   /** A post's `content`: the server's HTML. */
   content: string
-  /** Only so many lines, where there is no room for more. */
-  lines?: number
 }
 
 /**
@@ -26,33 +24,22 @@ type Props = {
  * once if its words say where it leads. Held, or with misleading words, it
  * shows its address first.
  */
-export function PostText({ content, lines }: Props) {
+export function PostText({ content }: Props) {
   const paragraphs = useMemo(() => parsePost(content), [content])
   const [asked, setAsked] = useState<LinkTarget | null>(null)
   if (paragraphs.length === 0) return null
 
   return (
     <>
-      {lines ? (
-        <Text testID="paragraph" numberOfLines={lines}>
-          {paragraphs.map((pieces, index) => (
-            <Fragment key={index}>
-              {index > 0 && '\n'}
-              <Pieces of={pieces} onAsk={setAsked} />
-            </Fragment>
-          ))}
-        </Text>
-      ) : (
-        <View style={styles.paragraphs}>
-          {paragraphs.map((pieces, index) => (
-            // Held, it offers to be copied, but not on top of the address that a held link shows. This mustn't
-            // change while a finger is on a link: React Native then makes the paragraph anew, and the tap is lost.
-            <Text key={index} testID="paragraph" selectable={!asked}>
-              <Pieces of={pieces} onAsk={setAsked} />
-            </Text>
-          ))}
-        </View>
-      )}
+      <View style={styles.paragraphs}>
+        {paragraphs.map((pieces, index) => (
+          // Held, it offers to be copied, but not on top of the address that a held link shows. This mustn't
+          // change while a finger is on a link: React Native then makes the paragraph anew, and the tap is lost.
+          <Text key={index} testID="paragraph" selectable={!asked}>
+            <Pieces of={pieces} onAsk={setAsked} />
+          </Text>
+        ))}
+      </View>
       <LinkSheet link={asked} onClose={() => setAsked(null)} />
     </>
   )

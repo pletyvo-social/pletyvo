@@ -106,6 +106,10 @@ const usual = (host: string, username: string): Answers => ({
   'GET /groups/mine': none,
   'GET /profiles/me/federation': { remoteServerCount: 0 },
   'GET /pending-posts': { items: [] },
+  // It keeps files itself: a post's photos and videos go to an address of its own.
+  'POST /uploads': () => ({ path: `to_process/${++count}`, url: `https://${host}/api/v1/uploads/file?upload=${count}`, headers: {} }),
+  'PUT /uploads/file': null,
+  'POST /media': () => ({ id: `media ${++count}` }),
 })
 
 /** A Pletyvo server at `https://{host}`, whose account is `username`'s. `answers` go before the usual ones, and can change later. */
@@ -156,12 +160,12 @@ async function answer(input: RequestInfo | URL, init: RequestInit = {}) {
   const url = new URL(String(input))
   const served = servers.get(url.origin)
   if (!served) offline()
-  const headers = init.headers as Record<string, string>
+  const headers = new Headers(init.headers)
   const asked: Asked = {
     method: init.method ?? 'GET',
     path: url.pathname.replace('/api/v1', '') + url.search,
-    token: headers.Authorization?.replace('Bearer ', '') ?? null,
-    app: headers['X-Pletyvo-App'] ?? null,
+    token: headers.get('Authorization')?.replace('Bearer ', '') ?? null,
+    app: headers.get('X-Pletyvo-App'),
     body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body,
   }
   served!.asked.push(asked)
@@ -186,6 +190,44 @@ async function answer(input: RequestInfo | URL, init: RequestInit = {}) {
 }
 
 globalThis.fetch = answer as unknown as typeof fetch
+
+/** Files don't go by `fetch`, which can't say how much of one has gone: here it is half until the server answers. */
+class Upload {
+  readonly upload: { onprogress?: (event: { loaded: number; total: number; lengthComputable: boolean }) => void } = {}
+  onload?: () => void
+  onerror?: () => void
+  onabort?: () => void
+  status = 0
+  responseText = ''
+  private readonly init = { method: 'GET', url: '', headers: {} as Record<string, string> }
+  private over = false
+
+  open(method: string, url: string) {
+    Object.assign(this.init, { method, url })
+  }
+  setRequestHeader(name: string, value: string) {
+    this.init.headers[name] = value
+  }
+  abort() {
+    this.over = true
+    this.onabort?.()
+  }
+  async send(body: object) {
+    // A form as what is in it: its fields by name, the file among them.
+    const parts = (body as { _parts?: [string, unknown][] })._parts
+    this.upload.onprogress?.({ loaded: 50, total: 100, lengthComputable: true })
+    try {
+      const given = await answer(this.init.url, { ...this.init, body: (parts ? Object.fromEntries(parts) : body) as BodyInit })
+      const text = 'json' in given ? JSON.stringify(await given.json()) : ''
+      Object.assign(this, { status: given.status, responseText: text })
+      if (!this.over) this.onload?.()
+    } catch {
+      if (!this.over) this.onerror?.()
+    }
+  }
+}
+
+globalThis.XMLHttpRequest = Upload as unknown as typeof XMLHttpRequest
 
 afterEach(() => {
   servers.clear()

@@ -1,6 +1,6 @@
 import { ApiError } from '@pletyvo/api-client/api'
 import { act, screen, userEvent } from '@testing-library/react-native'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { showPage } from '../test/page'
 import { phone } from '../test/phone'
 import { pullCircle, show, sides } from '../test/show'
@@ -135,4 +135,11 @@ test('a page that was pulled down says so when nothing answers, and is quiet aga
   expect(screen.queryByTestId('notice')).toBeNull()
   await act(async () => read())
   expect(screen.queryByTestId('notice')).toBeNull()
+})
+
+test('nothing reaches over a left edge: Android’s screen reader would read it before what it stands in', () => {
+  const files = readdirSync(`${__dirname}/..`, { recursive: true, encoding: 'utf8' }).filter((name) => /(?<!\.test)\.tsx?$/.test(name))
+  expect(files.length).toBeGreaterThan(50)
+  const reaching = files.filter((name) => /margin(Left|Start|Horizontal): -/.test(readFileSync(`${__dirname}/../${name}`, 'utf8')))
+  expect(reaching).toEqual([])
 })

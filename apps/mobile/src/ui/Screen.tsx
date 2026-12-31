@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { type StyleProp, View, type ViewStyle } from 'react-native'
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { space } from '../theme/sizes'
 import { themed } from '../theme/themed'
+import { PageScroll } from './PageScroll'
 import { useSides } from './sides'
 import { usePull } from './usePull'
 
@@ -23,17 +23,15 @@ export function Screen({ children, refresh, style }: Props) {
   const sides = useSides()
   const { circle, notice } = usePull(refresh)
   return (
-    <KeyboardAwareScrollView
+    <PageScroll
       style={styles.page}
       contentContainerStyle={[styles.content, sides, style]}
-      contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
-      bottomOffset={space[6]}
       refreshControl={circle}
     >
       {notice && <View style={styles.notice}>{notice}</View>}
       {children}
-    </KeyboardAwareScrollView>
+    </PageScroll>
   )
 }
 

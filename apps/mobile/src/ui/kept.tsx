@@ -25,11 +25,13 @@ export function KeptFor({ shelf, id, children }: { shelf: Shelf; id: string; chi
  * that is gone meanwhile is kept too. Outside of a list it lasts as long as
  * the part itself, as any state.
  */
-export function useKept<T>(name: string, initial: T): [value: T, keep: (value: T) => void] {
+export function useKept<T>(name: string, initial: T): [value: T, keep: (value: T | ((now: T) => T)) => void] {
   const place = use(Place)
   const [own] = useState(emptyShelf)
   const shelf = place?.shelf ?? own
   const key = `${place?.id ?? ''} ${name}`
-  const value = useStore(shelf, (kept) => (key in kept ? (kept[key] as T) : initial))
-  return [value, (next) => shelf.setState({ [key]: next })]
+  const from = (kept: Record<string, unknown>) => (key in kept ? (kept[key] as T) : initial)
+  const keep = (next: T | ((now: T) => T)) =>
+    shelf.setState((kept) => ({ [key]: typeof next === 'function' ? (next as (now: T) => T)(from(kept)) : next }))
+  return [useStore(shelf, from), keep]
 }

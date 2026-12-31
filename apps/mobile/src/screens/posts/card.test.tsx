@@ -1,9 +1,12 @@
+import { zatyshok } from '@pletyvo/core/themes'
 import type { Post } from '@pletyvo/types'
-import { act, fireEvent, waitFor } from '@testing-library/react-native'
-import { openApp, page, press, signedInBefore } from '../../test/app'
+import { act, fireEvent, waitFor, within } from '@testing-library/react-native'
+import { StyleSheet } from 'react-native'
+import { openApp, page, press, pull, signedInBefore } from '../../test/app'
 import { phone } from '../../test/phone'
-import { choir, marko, mavka, olena, postOf, sharedOf, taras } from '../../test/posts'
+import { choir, marko, mavka, olena, pageOf, pictureOf, postOf, sharedOf, taras } from '../../test/posts'
 import { type Answers, later, offline, refuse, serve } from '../../test/server'
+import { cursorsPut, readerAt } from '../../test/show'
 
 /** The feed with this post in it. */
 async function feedWith(post: Post, answers: Answers = {}) {
@@ -13,6 +16,7 @@ async function feedWith(post: Post, answers: Answers = {}) {
   return { server, app }
 }
 
+const oak = zatyshok.colors['header-control']
 const named = (name: string) => page().queryByRole(/^(button|link)$/, { name })
 
 describe('its head', () => {
@@ -87,6 +91,15 @@ describe('its head', () => {
     expect(page().queryByText(/@mavka/)).toBeNull()
   })
 
+  test('draws a persona in its accent and with a dashed ring, also in a share of its post and over the photos there', async () => {
+    const circle = () => StyleSheet.flatten(page().getByText('M', { includeHiddenElements: true }).parent?.props.style)
+    const persona = { backgroundColor: oak, outlineStyle: 'dashed' }
+    await feedWith(postOf({ share: { post: sharedOf({ author: mavka, media: [pictureOf('a')] }) } }))
+    expect(circle()).toMatchObject(persona)
+    await press('Open photo 1 of 1')
+    expect(circle()).toMatchObject(persona)
+  })
+
   test("names who plays it to the group's members", async () => {
     await feedWith(postOf({ author: mavka, wall: choir, writtenBy: { actor: taras, visibleTo: 'members' } }))
     expect(page().getByText(/^written by/)).toBeOnTheScreen()
@@ -123,6 +136,8 @@ describe('the like', () => {
     await press('Like, 2 likes')
     await waitFor(() => expect(page().getByText("Couldn't save your like. Try again.")).toBeOnTheScreen())
     expect(page().getByRole('button', { name: 'Like, 2 likes' })).not.toBeSelected()
+    // Under the row: the other buttons keep their places.
+    expect(within(page().getByTestId('foot')).queryByText(/Couldn't save/)).toBeNull()
   })
 })
 
@@ -146,7 +161,7 @@ describe('sharing', () => {
 
 describe('a shared post', () => {
   test('shows under the words, and opens its page', async () => {
-    const { app } = await feedWith(postOf({ content: '<p>Look</p>', share: { post: sharedOf() } }), { 'GET /posts/p0': postOf({ id: 'p0' }) })
+    const { app } = await feedWith(postOf({ content: '<p>Look</p>', share: { post: sharedOf() } }), pageOf(postOf({ id: 'p0' })))
     expect(page().getByText('shared a post')).toBeOnTheScreen()
     expect(page().getByText('Look')).toBeOnTheScreen()
     expect(page().getByText('The first one')).toBeOnTheScreen()
@@ -160,7 +175,7 @@ describe('a shared post', () => {
   })
 
   test('opens when its words are touched, too', async () => {
-    const { app } = await feedWith(postOf({ share: { post: sharedOf() } }), { 'GET /posts/p0': postOf({ id: 'p0' }) })
+    const { app } = await feedWith(postOf({ share: { post: sharedOf() } }), pageOf(postOf({ id: 'p0' })))
     await fireEvent.press(page().getByText('The first one'))
     expect(app.path()).toBe('/p/p0')
   })
@@ -217,6 +232,17 @@ describe('its actions', () => {
     expect(server.requests().slice(-2)).toEqual(['PUT /posts/p1/pin', 'DELETE /posts/p1/pin'])
   })
 
+  test('unpin it by a newer word of the list: another one was pinned since', async () => {
+    const post = postOf({ author: choir, wall: choir, may: { pin: true } })
+    const { server } = await feedWith(post, { 'PUT /posts/p1/pin': { ...post, pinned: true } })
+    await press('Post actions')
+    await press('Pin to the top of the group')
+    await waitFor(() => expect(page().getByText('Pinned')).toBeOnTheScreen())
+    server.answers['GET /feed'] = { items: [{ ...post }], nextCursor: null }
+    await pull()
+    await waitFor(() => expect(page().queryByText('Pinned')).toBeNull())
+  })
+
   test('say when the pin failed', async () => {
     await feedWith(postOf({ author: choir, wall: choir, may: { pin: true } }), { 'PUT /posts/p1/pin': offline })
     await press('Post actions')
@@ -270,5 +296,93 @@ describe('deleting it', () => {
     await waitFor(() => expect(page().getByText("Couldn't delete the post.")).toBeOnTheScreen())
     expect(page().getByText('Broken.')).toBeOnTheScreen()
     expect(page().getByText('Hello')).toBeOnTheScreen()
+  })
+})
+
+describe('its words', () => {
+  const mine = (more: Partial<Post> = {}) => postOf({ author: olena, content: '<p>Hello,<br>you</p>', may: { edit: true }, ...more })
+  const field = () => page().getByLabelText('The post’s text')
+  const edit = async () => {
+    await press('Post actions')
+    await press('Edit post')
+  }
+
+  test('are changed in their place', async () => {
+    const edited = mine({ content: '<p>Hello again</p>', editedAt: new Date().toISOString() })
+    const { server } = await feedWith(mine(), { 'PATCH /posts/p1': edited })
+    await cursorsPut()
+    await edit()
+    expect(field().props.value).toBe('Hello,\nyou')
+    expect(await cursorsPut()).toEqual(['The post’s text'])
+    await fireEvent.changeText(field(), 'Hello again ')
+    await press('Save')
+    await waitFor(() => expect(page().getByText('Hello again')).toBeOnTheScreen())
+    expect(server.sent('PATCH /posts/p1')).toEqual({ content: 'Hello again' })
+    expect(page().getByText(/1 hour ago · edited$/)).toBeOnTheScreen()
+    expect(page().queryByLabelText('The post’s text')).toBeNull()
+  })
+
+  test('stay as they were when one changes one’s mind, or nothing in them', async () => {
+    const { server } = await feedWith(mine())
+    await edit()
+    await fireEvent.changeText(field(), 'Something else')
+    await press('Cancel')
+    expect(page().getByText(/^Hello,/)).toBeOnTheScreen()
+    await edit()
+    expect(field().props.value).toBe('Hello,\nyou')
+    await press('Save')
+    expect(page().getByText(/^Hello,/)).toBeOnTheScreen()
+    expect(server.requests()).not.toContain('PATCH /posts/p1')
+  })
+
+  test('leave a screen reader by the button that it was asked with', async () => {
+    await feedWith(mine(), { 'PATCH /posts/p1': mine({ content: '<p>Hello again</p>' }) })
+    await edit()
+    await readerAt('The post’s text')
+    await press('Cancel')
+    await readerAt('Post actions')
+    await edit()
+    await readerAt('The post’s text')
+    await fireEvent.changeText(field(), 'Hello again')
+    await press('Save')
+    await readerAt('Post actions')
+  })
+
+  test('that could not be saved stay in the field, with the reason', async () => {
+    await feedWith(mine(), { 'PATCH /posts/p1': refuse(500, 'BROKEN', 'Broken.') })
+    await edit()
+    await fireEvent.changeText(field(), 'Better')
+    await press('Save')
+    await waitFor(() => expect(page().getByText('Broken.')).toBeOnTheScreen())
+    expect(field().props.value).toBe('Better')
+  })
+
+  test.each([
+    ['alone may not be taken away', {}, false],
+    ['with a photo may', { media: [pictureOf('m1')] }, true],
+    ['over a shared post may', { share: { post: sharedOf() } }, true],
+  ])('%s', async (_, more, may) => {
+    await feedWith(mine(more))
+    await edit()
+    await fireEvent.changeText(field(), ' ')
+    expect(page().getByRole('button', { name: 'Save' }).props.accessibilityState.disabled).toBe(!may)
+  })
+
+  test('being changed are there when the post comes back into view, and give way to a newer reading once saved', async () => {
+    const saved = mine({ content: '<p>Mine</p>' })
+    const { server } = await feedWith(mine(), { 'PATCH /posts/p1': saved })
+    await edit()
+    await fireEvent.changeText(field(), 'Mine')
+    await press('Groups')
+    expect(page().queryByLabelText('The post’s text')).toBeNull()
+    await cursorsPut()
+    await press('All')
+    expect(field().props.value).toBe('Mine')
+    expect(await cursorsPut()).toEqual([])
+    await press('Save')
+    await waitFor(() => expect(page().getByText('Mine')).toBeOnTheScreen())
+    server.answers['GET /feed'] = { items: [mine({ content: '<p>Changed on the computer</p>' })], nextCursor: null }
+    await pull()
+    await waitFor(() => expect(page().getByText('Changed on the computer')).toBeOnTheScreen())
   })
 })

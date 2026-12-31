@@ -1,8 +1,9 @@
 import { act, waitFor } from '@testing-library/react-native'
 import { go, goBack, header, openApp, page, press, pull, signedInBefore, tabBar } from '../../test/app'
 import { phone } from '../../test/phone'
-import { olena, postOf } from '../../test/posts'
+import { commentOf, olena, pageOf, postOf } from '../../test/posts'
 import { type Answers, later, none, refuse, serve } from '../../test/server'
+import { PATIENTLY, readerTold } from '../../test/show'
 
 /** The page of the post `p1`, over the feed. */
 async function postPage(answers: Answers = {}) {
@@ -20,10 +21,11 @@ const askToDelete = async () => {
   await phone.answer('Delete')
 }
 
-test('shows the post under its own title', async () => {
-  await postPage({ 'GET /posts/p1': postOf() })
+test('shows the post under its own title, with its comments open', async () => {
+  await postPage(pageOf(postOf(), commentOf()))
   expect(header().title).toBe('Post')
   await waitFor(() => expect(page().getByText('Hello')).toBeOnTheScreen())
+  await waitFor(() => expect(page().getByText('Well said')).toBeOnTheScreen())
 })
 
 test.each([
@@ -40,7 +42,7 @@ test.each([
 })
 
 test('says what else went wrong, and asks again', async () => {
-  const { server } = await postPage({ 'GET /posts/p1': refuse(500, 'BROKEN', 'Broken.') })
+  const { server } = await postPage({ ...pageOf(postOf()), 'GET /posts/p1': refuse(500, 'BROKEN', 'Broken.') })
   await waitFor(() => expect(page().getByText('Broken.')).toBeOnTheScreen())
   server.answers['GET /posts/p1'] = postOf()
   await press('Try again')
@@ -48,7 +50,7 @@ test('says what else went wrong, and asks again', async () => {
 })
 
 test('pulled down, says when it could not be read again, and stays', async () => {
-  const { server } = await postPage({ 'GET /posts/p1': postOf() })
+  const { server } = await postPage(pageOf(postOf()))
   server.answers['GET /posts/p1'] = refuse(500, 'BROKEN', 'Broken.')
   await pull()
   await waitFor(() => expect(page().getByTestId('notice')).toHaveTextContent('Broken.'))
@@ -65,7 +67,7 @@ test.each([
     },
   ],
 ])('%s, says when the post is gone since', async (_, readAgain) => {
-  const { server } = await postPage({ 'GET /posts/p1': postOf(), 'GET /friends': none })
+  const { server } = await postPage({ ...pageOf(postOf()), 'GET /friends': none })
   await waitFor(() => expect(page().getByText('Hello')).toBeOnTheScreen())
   server.answers['GET /posts/p1'] = refuse(404, 'POST_NOT_FOUND', 'Not found.')
   await readAgain()
@@ -76,7 +78,7 @@ test.each([
 })
 
 test('another post is a page of its own', async () => {
-  await postPage({ 'GET /posts/p1': postOf(), 'GET /posts/p2': postOf({ id: 'p2', content: '<p>Another</p>' }) })
+  await postPage({ ...pageOf(postOf()), ...pageOf(postOf({ id: 'p2', content: '<p>Another</p>' })) })
   await go('/p/p2')
   await waitFor(() => expect(page().getByText('Another')).toBeOnTheScreen())
   await goBack()
@@ -84,17 +86,18 @@ test('another post is a page of its own', async () => {
 })
 
 test('leaves for the feed once the post is deleted', async () => {
-  const { app } = await postPage({ 'GET /posts/p1': mine, 'DELETE /posts/p1': null })
+  const { app } = await postPage({ ...pageOf(mine), 'DELETE /posts/p1': null })
   await waitFor(() => expect(page().getByText('Hello')).toBeOnTheScreen())
   await askToDelete()
   await waitFor(() => expect(app.path()).toBe('/feed'))
+  await waitFor(() => expect(readerTold()).toEqual(['Post deleted.']), PATIENTLY)
 })
 
 test('leaves the person where they went while it was being deleted', async () => {
   const answer = later<null>()
   const { app } = await postPage({
-    'GET /posts/p1': mine,
-    'GET /posts/p2': postOf({ id: 'p2' }),
+    ...pageOf(mine),
+    ...pageOf(postOf({ id: 'p2' })),
     'DELETE /posts/p1': answer.answer,
   })
   await waitFor(() => expect(page().getByText('Hello')).toBeOnTheScreen())
@@ -105,7 +108,7 @@ test('leaves the person where they went while it was being deleted', async () =>
 })
 
 test('stays, and says why, when the post could not be deleted', async () => {
-  const { app } = await postPage({ 'GET /posts/p1': mine, 'DELETE /posts/p1': refuse(500, 'BROKEN', 'Broken.') })
+  const { app } = await postPage({ ...pageOf(mine), 'DELETE /posts/p1': refuse(500, 'BROKEN', 'Broken.') })
   await waitFor(() => expect(page().getByText('Hello')).toBeOnTheScreen())
   await askToDelete()
   await waitFor(() => expect(page().getByText('Broken.')).toBeOnTheScreen())

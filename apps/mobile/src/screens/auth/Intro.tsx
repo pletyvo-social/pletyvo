@@ -49,12 +49,12 @@ export function Intro() {
       )}
       <View style={styles.links}>
         {server.rules.length > 0 && (
-          <Button variant="quiet" size="sm" onPress={() => open('/rules')}>
+          <Button variant="quiet" size="sm" flush onPress={() => open('/rules')}>
             {t('auth.serverRules')}
           </Button>
         )}
         {(['about', 'docs', 'source'] as const).map((key) => (
-          <Button key={key} variant="quiet" size="sm" accessibilityRole="link" onPress={() => void Linking.openURL(LINKS[key])}>
+          <Button key={key} variant="quiet" size="sm" flush accessibilityRole="link" onPress={() => void Linking.openURL(LINKS[key])}>
             {t(`auth.footer.${key}`)}
           </Button>
         ))}
@@ -75,6 +75,5 @@ const useStyles = themed((color) => ({
     backgroundColor: color.active,
   },
   words: { flex: 1, gap: 2 },
-  // The words of its links line up with the text above.
-  links: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -14 },
+  links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space[5], rowGap: space[2] },
 }))

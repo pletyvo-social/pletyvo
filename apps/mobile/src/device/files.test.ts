@@ -16,8 +16,14 @@ test('leaves no file behind', () => {
   emptyFiles()
   new DiskFile(chatFolder('one'), 'letter.pdf').writeSync('letter')
   new DiskFile(chatFolder('two'), 'video.mp4').writeSync('video')
+  const copies = ['ImagePicker', 'DocumentPicker', 'ImageManipulator'].map((name) => new Directory(Paths.cache, name))
+  for (const folder of copies) {
+    folder.create()
+    new DiskFile(folder, 'photo.jpg').writeSync('photo')
+  }
   emptyFiles()
   expect(new Directory(Paths.cache, 'chats').exists).toBe(false)
+  expect(copies.map(({ exists }) => exists)).toEqual([false, false, false])
   expect(chatFolder('one').exists).toBe(true)
 })
 

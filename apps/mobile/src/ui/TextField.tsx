@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, useState } from 'react'
+import { type ReactNode, type Ref, useImperativeHandle, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Pressable,
@@ -10,12 +10,14 @@ import {
   View,
   type ViewStyle,
 } from 'react-native'
+import { useGrowth } from '../theme/growth'
 import { radius, space, textSizes, TOUCH } from '../theme/sizes'
 import { useTheme } from '../theme/ThemeProvider'
 import { themed } from '../theme/themed'
 import { pressedStyle } from './Button'
 import { Icon } from './Icon'
 import { LiveText, Text } from './Text'
+import { useCursorAtStart } from './useCursorAtStart'
 
 type Props = Omit<TextInputProps, 'style'> & {
   label: string
@@ -30,6 +32,9 @@ type Props = Omit<TextInputProps, 'style'> & {
   aside?: ReactNode
   /** A password: hidden until the person asks to see it. */
   secret?: boolean
+  /** How high one of several lines is at first, and how high it grows before its text scrolls: in points for text of the usual size. */
+  least?: number
+  most?: number
   style?: StyleProp<ViewStyle>
   ref?: Ref<TextInputInstance>
 }
@@ -39,12 +44,34 @@ type Props = Omit<TextInputProps, 'style'> & {
  * says all three with the field. One of several lines needs its `value`: an
  * iPhone keeps a field that holds its text itself at its first height.
  */
-export function TextField({ label, hint, error, invalid, lead, suffix, aside, secret = false, multiline, style, onFocus, onBlur, ...rest }: Props) {
+export function TextField({
+  label,
+  hint,
+  error,
+  invalid,
+  lead,
+  suffix,
+  aside,
+  secret = false,
+  multiline,
+  least,
+  most,
+  autoFocus = false,
+  style,
+  ref,
+  onFocus,
+  onBlur,
+  ...rest
+}: Props) {
   const { t } = useTranslation()
   const styles = useStyles()
   const { colors } = useTheme().theme
+  const growth = useGrowth()
   const [focused, setFocused] = useState(false)
   const [revealed, setRevealed] = useState(false)
+  const input = useRef<TextInputInstance>(null)
+  useImperativeHandle(ref, () => input.current as TextInputInstance)
+  useCursorAtStart(input, autoFocus)
   const suffixBelow = useWindowDimensions().fontScale > 1.4
 
   return (
@@ -62,6 +89,7 @@ export function TextField({ label, hint, error, invalid, lead, suffix, aside, se
           </Text>
         )}
         <TextInput
+          ref={input}
           accessibilityLabel={label}
           accessibilityHint={[error, hint].filter(Boolean).join('. ') || undefined}
           multiline={multiline}
@@ -69,7 +97,12 @@ export function TextField({ label, hint, error, invalid, lead, suffix, aside, se
           placeholderTextColor={colors['text-muted']}
           selectionColor={colors.focus}
           cursorColor={colors.focus}
-          style={[styles.input, multiline && styles.lines]}
+          style={[
+            styles.input,
+            multiline && styles.lines,
+            least !== undefined && { minHeight: least * growth },
+            most !== undefined && { maxHeight: most * growth },
+          ]}
           onFocus={(event) => {
             setFocused(true)
             onFocus?.(event)

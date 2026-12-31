@@ -1,6 +1,7 @@
 import { errorText, signOut } from '@pletyvo/api-client/api'
 import { useMyProfile } from '@pletyvo/core/myProfile'
 import { settleWithin } from '@pletyvo/core/settleWithin'
+import { somethingUnsaved } from '@pletyvo/core/unsaved'
 import { createContext, type ReactNode, use, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActivityIndicator, View } from 'react-native'
@@ -29,6 +30,11 @@ export function AccountMenu({ children }: { children: ReactNode }) {
   const [leaving, setLeaving] = useState(false)
   const show = useCallback(() => setShown(true), [])
 
+  async function askToLeave() {
+    const question = { title: t('phone.unsent.title'), body: t('phone.unsent.body'), confirm: t('header.signOut') }
+    if (!somethingUnsaved() || (await ask(question))) void leave()
+  }
+
   async function leave() {
     setLeaving(true)
     try {
@@ -46,7 +52,7 @@ export function AccountMenu({ children }: { children: ReactNode }) {
     { id: 'me', label: t('nav.myPage'), icon: 'me', onSelect: () => open('/me') },
     { id: 'settings', label: t('nav.settings'), icon: 'settings', onSelect: () => open('/settings') },
     { id: 'line', separator: true },
-    { id: 'signOut', label: t('header.signOut'), icon: 'signOut', onSelect: () => void leave() },
+    { id: 'signOut', label: t('header.signOut'), icon: 'signOut', onSelect: () => void askToLeave() },
   ]
   if (profile.admin) {
     items.splice(

@@ -1,9 +1,10 @@
 import type { ThemeToken } from '@pletyvo/core/themes'
-import { createContext, use, useEffect } from 'react'
-import { AccessibilityInfo, Platform, Text as NativeText, type TextProps, type TextStyle } from 'react-native'
+import { createContext, type Ref, use, useEffect } from 'react'
+import { Platform, Text as NativeText, type TextInstance, type TextProps, type TextStyle } from 'react-native'
 import { inHeading } from '../theme/growth'
 import { textSizes } from '../theme/sizes'
 import { useTheme } from '../theme/ThemeProvider'
+import { tellReader } from './reader'
 
 const weights = { regular: '400', medium: '500', strong: '600', bold: '700' } as const satisfies Record<string, TextStyle['fontWeight']>
 const tones = {
@@ -19,6 +20,7 @@ type Props = TextProps & {
   size?: keyof typeof textSizes
   weight?: keyof typeof weights
   tone?: keyof typeof tones
+  ref?: Ref<TextInstance>
 }
 
 const InText = createContext(false)
@@ -46,7 +48,7 @@ export function Text({ size, weight, tone, style, ...rest }: Props) {
     <InText value={true}>
       <NativeText
         style={[own, style]}
-        maxFontSizeMultiplier={size === 'heading' || size === 'big' ? inHeading[size] : undefined}
+        maxFontSizeMultiplier={size && size in inHeading ? inHeading[size as keyof typeof inHeading] : undefined}
         {...rest}
         {...(marked && { selectable: false })}
       />
@@ -57,7 +59,7 @@ export function Text({ size, weight, tone, style, ...rest }: Props) {
 /** An outcome or an error: a screen reader says it by itself when it comes, and when it changes. */
 export function LiveText({ children, ...rest }: Omit<Props, 'children'> & { children: string }) {
   useEffect(() => {
-    if (Platform.OS === 'ios' && children) AccessibilityInfo.announceForAccessibilityWithOptions(children, { queue: true })
+    if (Platform.OS === 'ios' && children) tellReader(children)
   }, [children])
   return (
     <Text accessibilityLiveRegion="polite" {...rest}>

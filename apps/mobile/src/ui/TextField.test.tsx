@@ -1,6 +1,8 @@
 import { act, screen, userEvent, within } from '@testing-library/react-native'
+import { createRef } from 'react'
+import { StyleSheet, type TextInputInstance } from 'react-native'
 import { phone } from '../test/phone'
-import { show } from '../test/show'
+import { cursorsPut, show } from '../test/show'
 import { TextField } from './TextField'
 
 test('is found by its label, and says its hint and what is wrong', async () => {
@@ -23,6 +25,13 @@ test('takes what is typed', async () => {
   expect(typed).toHaveBeenLastCalledWith('ok')
 })
 
+test('is there for who wants to put the cursor into it', async () => {
+  const held = createRef<TextInputInstance>()
+  await show(<TextField ref={held} label="Email" />)
+  await act(async () => held.current?.focus())
+  expect(await cursorsPut()).toEqual(['Email'])
+})
+
 test('a password is hidden until the person asks to see it', async () => {
   await show(<TextField label="Пароль" secret />, 'uk')
   const eye = screen.getByRole('switch', { name: 'Показати пароль' })
@@ -43,4 +52,22 @@ test('the server beside a name goes under the field when the text is large', asy
   await act(async () => phone.window({ fontScale: 2 }))
   expect(inField()).toBeNull()
   expect(screen.getByText('@pletyvo.net.ua', { includeHiddenElements: true })).toBeOnTheScreen()
+})
+
+test('may grow higher where the text is larger', async () => {
+  const highest = () => StyleSheet.flatten(screen.getByLabelText('Від себе').props.style).maxHeight
+  phone.window({ fontScale: 1 })
+  await show(<TextField label="Від себе" multiline most={150} value="" />)
+  expect(highest()).toBe(150)
+  await act(async () => phone.window({ fontScale: 1.5 }))
+  expect(highest()).toBe(225)
+})
+
+test('begins as low as it is told, and higher where the text is larger', async () => {
+  const lowest = () => StyleSheet.flatten(screen.getByLabelText('Опис').props.style).minHeight
+  phone.window({ fontScale: 1 })
+  await show(<TextField label="Опис" multiline least={60} value="" />)
+  expect(lowest()).toBe(60)
+  await act(async () => phone.window({ fontScale: 1.5 }))
+  expect(lowest()).toBe(90)
 })

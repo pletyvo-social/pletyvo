@@ -1,6 +1,7 @@
 import { Alert, Platform } from 'react-native'
 import { create } from 'zustand'
 import i18n from '../i18n'
+import { pageCovered } from './reader'
 
 type Question = {
   title: string
@@ -36,9 +37,13 @@ export function ask({ title, body, confirm, cancel = i18n.t('common.cancel'), pl
       useQuestions.setState(({ waiting }) => ({ waiting: [...waiting, asked] }))
       return
     }
+    const answer = (yes: boolean) => () => {
+      pageCovered(false)
+      resolve(yes)
+    }
     Alert.alert(title, body, [
-      ...(cancel === null ? [] : [{ text: cancel, style: 'cancel' as const, onPress: () => resolve(false) }]),
-      { text: confirm, style: plain ? 'default' : 'destructive', onPress: () => resolve(true) },
+      ...(cancel === null ? [] : [{ text: cancel, style: 'cancel' as const, onPress: answer(false) }]),
+      { text: confirm, style: plain ? 'default' : 'destructive', onPress: answer(true) },
     ])
   })
 }

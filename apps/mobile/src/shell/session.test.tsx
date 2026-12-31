@@ -4,6 +4,7 @@ import { chooseServer } from '../device/settings'
 import { go, header, openApp, page, press, signedInBefore, startApp, tabBar, type } from '../test/app'
 import { phone } from '../test/phone'
 import { later, offline, profileOf, refuse, serve, tokensFor } from '../test/server'
+import { postFormOf } from '../screens/posts/forms'
 
 const UNREACHABLE = "Can't reach the server. Check your connection and try again."
 
@@ -173,6 +174,26 @@ describe('signing out', () => {
     server.answers['POST /auth/app/logout'] = null
     await phone.answer('Try again')
     await waitFor(() => expect(app.path()).toBe('/login'))
+  })
+
+  it('asks first while something is written and not sent, once', async () => {
+    const { app, server } = await signedIn({ 'POST /auth/app/logout': offline })
+    postFormOf('me').store.setState({ text: 'Half a sentence' })
+
+    await signOut()
+    expect(phone.question()).toEqual({ title: 'Sign out?', body: "What you've written and haven't sent will be lost." })
+    await phone.answer('Cancel')
+    expect(server.requests()).not.toContain('POST /auth/app/logout')
+    expect(app.path()).toBe('/feed')
+    expect(postFormOf('me').store.getState().text).toBe('Half a sentence')
+
+    await signOut()
+    await phone.answer('Sign out')
+    await waitFor(() => expect(phone.question()?.title).toBe("Couldn't sign out."))
+    server.answers['POST /auth/app/logout'] = null
+    await phone.answer('Try again')
+    await waitFor(() => expect(app.path()).toBe('/login'))
+    expect(postFormOf('me').store.getState().text).toBe('')
   })
 
   it('starts the next one at the feed', async () => {

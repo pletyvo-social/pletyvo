@@ -1,5 +1,6 @@
 import { RULES_PATH, useLoadedInstance } from '@pletyvo/core/instance'
 import { useMyProfile } from '@pletyvo/core/myProfile'
+import { type PostDraft, publishPost } from '@pletyvo/core/posts'
 import { usePosts } from '@pletyvo/core/usePosts'
 import { useResource } from '@pletyvo/core/useResource'
 import { groupPath, serverOf } from '@pletyvo/core/views'
@@ -10,10 +11,12 @@ import { View } from 'react-native'
 import { open } from '../../shell/open'
 import { space } from '../../theme/sizes'
 import { themed } from '../../theme/themed'
+import { OwnAvatar } from '../../ui/ActorAvatar'
 import { Card, CardTitle } from '../../ui/Card'
 import { FilterTabs } from '../../ui/FilterTabs'
 import { Row } from '../../ui/Row'
 import { Text } from '../../ui/Text'
+import { Composer } from './Composer'
 import { PendingPosts } from './PendingPosts'
 import { PostList } from './PostList'
 
@@ -26,6 +29,12 @@ export function FeedScreen() {
   const feed = usePosts('/feed')
   const [tab, setTab] = useState<Tab>('all')
   const only = useCallback((post: Post) => tab === 'all' || (post.wall.type === 'group') === (tab === 'groups'), [tab])
+
+  async function publish(draft: PostDraft) {
+    const post = await publishPost('me', draft)
+    if (post) feed.add(post)
+    return post
+  }
 
   return (
     <PostList
@@ -45,7 +54,17 @@ export function FeedScreen() {
               {t('feed.chrono')}
             </Text>
           </View>
-          <PendingPosts onGone={() => void feed.refresh()} />
+          <Card>
+            <Composer
+              wall="me"
+              place="ownWall"
+              label={t('feed.newPost')}
+              placeholder={t('feed.newPostPlaceholder')}
+              avatar={<OwnAvatar size={40} />}
+              onPublish={publish}
+            />
+          </Card>
+          <PendingPosts onGone={feed.refresh} />
         </View>
       }
       below={<Below ready={feed.status !== 'loading'} />}

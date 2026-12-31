@@ -155,7 +155,7 @@ function Fields() {
         aside={<Text size="tiny" tone="muted">{`${about.length} / 500`}</Text>}
         placeholder="Кілька слів про те, чим ви живете"
       />
-      <Choice label="Хто бачить" value={who} options={audiences} onChange={setWho} />
+      <Choice value={who} options={audiences} onChange={setWho} />
       <Select label="Хто бачить" value={who} options={audiences} onChange={setWho} />
       <CheckRow label="Погоджуюся з правилами сервера" checked={agreed} onChange={setAgreed} />
       <SwitchRow label="Сповіщення" hint="На цьому телефоні" on={on} onChange={setOn} />

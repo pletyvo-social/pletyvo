@@ -1,7 +1,7 @@
 import { act } from '@testing-library/react-native'
 import { goBack, openApp, signedInBefore } from '../test/app'
 import { phone } from '../test/phone'
-import { postOf } from '../test/posts'
+import { pageOf, postOf } from '../test/posts'
 import { serve } from '../test/server'
 import { openLink } from './open'
 
@@ -16,7 +16,7 @@ test.each([
   ['/u/@marko@example.org', '/u/@marko@example.org'],
 ])('%s of the own server opens in the app', async (path, page) => {
   signedInBefore()
-  serve({ 'GET /posts/p1': postOf() })
+  serve(pageOf(postOf()))
   const app = await openApp()
   await follow(`https://pletyvo.net.ua${path}`)
   expect(decodeURIComponent(app.path())).toBe(page)
@@ -26,7 +26,7 @@ test.each([
 
 test('leads from one page to another of the same kind, and back', async () => {
   signedInBefore()
-  serve({ 'GET /posts/p1': postOf(), 'GET /posts/p2': postOf({ id: 'p2' }) })
+  serve({ ...pageOf(postOf()), ...pageOf(postOf({ id: 'p2' })) })
   const app = await openApp()
   await follow('https://pletyvo.net.ua/posts/p1')
   await follow('https://pletyvo.net.ua/posts/p2')
