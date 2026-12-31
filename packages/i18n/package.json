@@ -7,12 +7,16 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./app": "./src/app.ts"
+    "./app": "./src/app.ts",
+    "./emoji-rows": "./src/emojiRows.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint": "oxlint src"
+  },
+  "dependencies": {
+    "emojibase-data": "18.0.0"
   },
   "peerDependencies": {
     "i18next": "^27.2.15"
