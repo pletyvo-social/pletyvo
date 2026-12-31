@@ -70,8 +70,9 @@ describe('PostCard like', () => {
     host.remove()
   })
 
+  // A post of its own each time: what became of its likes is remembered with it.
   function render() {
-    act(() => root.render(createElement(MemoryRouter, null, createElement(PostCard, { post }))))
+    act(() => root.render(createElement(MemoryRouter, null, createElement(PostCard, { post: { ...post, likes: { ...post.likes } } }))))
     return host.querySelector<HTMLButtonElement>('button[aria-pressed]')!
   }
 

@@ -78,4 +78,69 @@ describe('useLike', () => {
     await act(async () => shown.toggle())
     expect(shown).toMatchObject({ count: 2, liked: false, failed: false })
   })
+
+  describe('of a post that a list draws again', () => {
+    const answerWith = (likes: Likes) => vi.mocked(setLiked).mockResolvedValue(likes)
+    /** The row goes, and comes back with the same post. */
+    const again = async (initial: Likes) => {
+      act(() => root.render(null))
+      render('a', initial)
+    }
+
+    it('goes on from what became of it', async () => {
+      const post = { count: 1, liked: false }
+      answerWith({ count: 4, liked: true })
+      render('a', post)
+      await act(async () => shown.toggle())
+      await again(post)
+      expect(shown).toMatchObject({ count: 4, liked: true })
+    })
+
+    it('is as it was once the like is refused, also when nothing showed it then', async () => {
+      const post = { count: 1, liked: false }
+      let fail: () => void = () => {}
+      vi.mocked(setLiked).mockImplementation(() => new Promise((_, reject) => (fail = () => reject(new Error('no')))))
+      render('a', post)
+      act(() => shown.toggle())
+      act(() => root.render(null))
+      await act(async () => fail())
+      render('a', post)
+      expect(shown).toMatchObject({ count: 1, liked: false })
+    })
+  })
+
+  describe('of a post that is read again', () => {
+    it('is what the server says now', async () => {
+      vi.mocked(setLiked).mockResolvedValue({ count: 2, liked: true })
+      render('a', { count: 1, liked: false })
+      await act(async () => shown.toggle())
+      // Taken back on another device since, and others liked it.
+      render('a', { count: 7, liked: false })
+      expect(shown).toMatchObject({ count: 7, liked: false })
+    })
+
+    it('keeps what was just asked for until the server has answered that', async () => {
+      let settle: () => void = () => {}
+      vi.mocked(setLiked).mockImplementation(() => new Promise((resolve) => (settle = () => resolve({ count: 8, liked: true }))))
+      render('a', { count: 1, liked: false })
+      act(() => shown.toggle())
+      render('a', { count: 7, liked: false })
+      expect(shown).toMatchObject({ count: 2, liked: true })
+      await act(async () => settle())
+      expect(shown).toMatchObject({ count: 8, liked: true })
+    })
+
+    it('is that on every page that shows it', () => {
+      const pages: Record<string, Shown> = {}
+      function Page({ name, initial }: { name: string; initial: Likes }) {
+        pages[name] = useLike('a', initial)
+        return null
+      }
+      const feed = createElement(Page, { key: 'feed', name: 'feed', initial: { count: 1, liked: false } })
+      act(() => root.render([feed]))
+      act(() => root.render([feed, createElement(Page, { key: 'post', name: 'post', initial: { count: 5, liked: false } })]))
+      expect(pages.post).toMatchObject({ count: 5, liked: false })
+      expect(pages.feed).toMatchObject({ count: 5, liked: false })
+    })
+  })
 })

@@ -148,4 +148,20 @@ describe('useReactions', () => {
     expect(state.items).toEqual(confirmed)
     expect(calls).toBe(1)
   })
+
+  it('goes on from what became of them when a list draws the comment again', async () => {
+    server(() => items([{ emoji: '🔥', count: 3, mine: true }]))
+    const initial: ReactionCount[] = [{ emoji: '🔥', count: 1, mine: false }]
+    act(() => root.render(createElement(Probe, { initial })))
+    await act(async () => state.set('🔥'))
+    act(() => root.render(null))
+    act(() => root.render(createElement(Probe, { initial })))
+    expect(state.items).toEqual([{ emoji: '🔥', count: 3, mine: true }])
+  })
+
+  it('are what the server says once the comment is read again', () => {
+    act(() => root.render(createElement(Probe, { initial: [] })))
+    act(() => root.render(createElement(Probe, { initial: [{ emoji: '😂', count: 2, mine: false }] })))
+    expect(state.items).toEqual([{ emoji: '😂', count: 2, mine: false }])
+  })
 })

@@ -4,8 +4,8 @@ import { deleteRight, placeOf, setPinned } from '@pletyvo/core/posts'
 import { postPlainText } from '@pletyvo/core/postText'
 import { useLike } from '@pletyvo/core/useLike'
 import { actorName, signedName } from '@pletyvo/core/views'
-import type { Likes, Post } from '@pletyvo/types'
-import { useEffect, useState } from 'react'
+import type { Post } from '@pletyvo/types'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Pressable, type PressableProps, View } from 'react-native'
 import { radius, space, TOUCH } from '../../theme/sizes'
@@ -215,13 +215,7 @@ function WhoAndWhen({ post, showHandle }: { post: Post; showHandle: boolean }) {
 /** The heart and how many there are. A tap shows at once; what can't be saved goes back, and says so. */
 function LikeButton({ post }: { post: Post }) {
   const { t } = useTranslation()
-  const [last, keepLast] = useKept<{ of: Post; likes: Likes } | null>('likes', null)
-  const known = last?.of === post ? last.likes : post.likes
-  const { count, liked, failed, toggle } = useLike(post.id, known)
-  const changed = count !== known.count || liked !== known.liked
-  useEffect(() => {
-    if (changed) keepLast({ of: post, likes: { count, liked } })
-  })
+  const { count, liked, failed, toggle } = useLike(post.id, post.likes)
   return (
     <>
       <FootButton

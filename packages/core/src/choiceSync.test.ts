@@ -1,6 +1,7 @@
 import type { Likes } from '@pletyvo/types'
 import { describe, expect, it, vi } from 'vitest'
-import { createLikeSync } from './likeSync'
+import { createChoiceSync } from './choiceSync'
+import { likeRules } from './useLike'
 
 /** A send whose answers the test hands out one by one. */
 function manualSend() {
@@ -20,11 +21,11 @@ function setup(initial: Likes) {
   const { send, pending } = manualSend()
   const onChange = vi.fn()
   const onError = vi.fn()
-  const sync = createLikeSync({ initial, send, onChange, onError })
+  const sync = createChoiceSync({ ...likeRules, initial, send, onChange, onError })
   return { sync, send, pending, onChange, onError }
 }
 
-describe('createLikeSync', () => {
+describe('createChoiceSync', () => {
   it('shows the wish at once and sends it', () => {
     const { sync, send, onChange } = setup({ count: 2, liked: false })
     sync.want(true)
@@ -114,7 +115,7 @@ describe('createLikeSync', () => {
   it('is busy until its requests are done, then says it settled', async () => {
     const { send, pending } = manualSend()
     const onSettled = vi.fn()
-    const sync = createLikeSync({ initial: { count: 0, liked: false }, send, onChange: vi.fn(), onError: vi.fn(), onSettled })
+    const sync = createChoiceSync({ ...likeRules, initial: { count: 0, liked: false }, send, onChange: vi.fn(), onError: vi.fn(), onSettled })
     expect(sync.busy).toBe(false)
     sync.want(true)
     expect(sync.busy).toBe(true)
