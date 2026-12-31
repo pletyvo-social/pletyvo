@@ -1,15 +1,3 @@
-import type { AvatarColor } from "@pletyvo/core/views";
-import {
-  type ComponentProps,
-  type CSSProperties,
-  type Ref,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { useTranslation } from "react-i18next";
 import {
   type Bounds,
   DOUBLE_TAP_TIME,
@@ -27,7 +15,19 @@ import {
   settleZoom,
   type Tap,
   type Zoom,
-} from "../lib/photoGesture";
+} from "@pletyvo/core/photoGesture";
+import type { AvatarColor } from "@pletyvo/core/views";
+import {
+  type ComponentProps,
+  type CSSProperties,
+  type Ref,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "./ActorAvatar";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
