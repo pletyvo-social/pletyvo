@@ -17,12 +17,12 @@
     "@pletyvo/types": "workspace:*"
   },
   "peerDependencies": {
-    "i18next": "^27.2.15"
+    "i18next": "^27.2.17"
   },
   "devDependencies": {
     "@pletyvo/i18n": "workspace:*",
-    "i18next": "^27.2.15",
-    "oxlint": "^1.98.0",
+    "i18next": "^27.2.17",
+    "oxlint": "^1.100.0",
     "typescript": "~7.0.2",
     "vitest": "^5.1.2"
   }
