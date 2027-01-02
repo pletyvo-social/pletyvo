@@ -11,9 +11,10 @@ keepUnsaved(() => changedForms.size > 0)
 /**
  * For a page with a form: while it has changes, leaving it asks first, by the
  * arrow in the bar as by the system's own ways back. Once they are saved, call
- * the answer before the page is left.
+ * the answer before the page is left. `phone.{asks}` has the question: it is
+ * another one where something is on its way, not written.
  */
-export function useUnsaved(changed: boolean): () => void {
+export function useUnsaved(changed: boolean, asks: 'unsaved' | 'adding' = 'unsaved'): () => void {
   const { t } = useTranslation()
   const form = useId()
   const [saved, setSaved] = useState(false)
@@ -29,8 +30,8 @@ export function useUnsaved(changed: boolean): () => void {
   const letGo = usePreventRemove(kept, ({ repeat }) => {
     if (asking.current) return
     asking.current = true
-    const question = { title: t('phone.unsaved.title'), body: t('phone.unsaved.body') }
-    void ask({ ...question, confirm: t('phone.unsaved.leave'), cancel: t('phone.unsaved.stay') }).then((leave) => {
+    const question = { title: t(`phone.${asks}.title`), body: t(`phone.${asks}.body`) }
+    void ask({ ...question, confirm: t(`phone.${asks}.leave`), cancel: t(`phone.${asks}.stay`) }).then((leave) => {
       asking.current = false
       if (!leave) return
       setSaved(true)

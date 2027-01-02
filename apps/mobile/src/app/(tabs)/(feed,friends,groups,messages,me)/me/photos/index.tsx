@@ -1,5 +1,5 @@
-import { Soon } from '../../../../../screens/Soon'
+import { PhotosScreen } from '../../../../../screens/profile/PhotosScreen'
 
 export default function Page() {
-  return <Soon page="photos" />
+  return <PhotosScreen />
 }

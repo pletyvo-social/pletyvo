@@ -3,8 +3,9 @@ import { ALBUM_LIMITS } from '@pletyvo/core/albums'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../ui/Button'
+import { Counted } from '../../ui/Counted'
 import { Sheet } from '../../ui/Sheet'
-import { LiveText, Text } from '../../ui/Text'
+import { LiveText } from '../../ui/Text'
 import { TextField } from '../../ui/TextField'
 
 type Props = {
@@ -68,11 +69,7 @@ export function CaptionSheet({ caption, open, onClose, onSave }: Props) {
       <TextField
         label={t('albums.caption.label')}
         hint={t('albums.caption.hint')}
-        aside={
-          <Text size="tiny" weight={over ? 'strong' : 'regular'} tone={over ? 'like' : 'muted'} style={{ fontVariant: ['tabular-nums'] }}>
-            {`${length} / ${ALBUM_LIMITS.caption}`}
-          </Text>
-        }
+        aside={<Counted value={length} max={ALBUM_LIMITS.caption} />}
         value={text}
         onChangeText={setText}
         invalid={over}

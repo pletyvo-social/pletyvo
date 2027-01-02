@@ -7,7 +7,7 @@ import { KeyboardController } from 'react-native-keyboard-controller'
 import { go, goBack, header, openApp, page, press, scrollPage, signedInBefore, tabBar, type } from '../../test/app'
 import { type OnPhone, phone } from '../../test/phone'
 import { pictureOf } from '../../test/posts'
-import { type Answers, later, offline, profileOf, refuse, serve } from '../../test/server'
+import { type Answers, later, none, offline, profileOf, refuse, serve } from '../../test/server'
 import { cursorsPut, PATIENTLY, readerAt, scrolledTo } from '../../test/show'
 
 const HOST = 'pletyvo.net.ua'
@@ -76,6 +76,47 @@ test('holds what the profile says', async () => {
 })
 
 describe('saving', () => {
+  describe('takes a while, and one doesn’t wait for it', () => {
+    const saved = () => later<ProfileView>()
+
+    test('one has gone on to another tab: one stays there, and the form is closed behind', async () => {
+      const answer = saved()
+      const { app } = await openForm({}, { answers: { 'PATCH /profiles/me': answer.answer } })
+      await type('Name', 'Olha')
+      await pressSave()
+      await tabBar()!.press('Friends')
+      expect(app.tab()).toBe('(friends)')
+      await act(async () => answer.come(mine({ displayName: 'Olha' })))
+      expect(app.tab()).toBe('(friends)')
+      await tabBar()!.press('Feed')
+      expect(app.path()).toBe('/me')
+    })
+
+    test('one has opened another page over it: that one stays', async () => {
+      const answer = saved()
+      const { app } = await openForm({}, { answers: { 'PATCH /profiles/me': answer.answer, 'GET /profiles/me/photos': none } })
+      await type('Name', 'Olha')
+      await pressSave()
+      await go('/me/photos/posts')
+      await act(async () => answer.come(mine({ displayName: 'Olha' })))
+      expect(app.path()).toBe('/me/photos/posts')
+      await goBack()
+      expect(app.path()).toBe('/me')
+    })
+
+    test('one has left it, not to save: the page that one is on stays', async () => {
+      const answer = saved()
+      const { app } = await openForm({}, { answers: { 'PATCH /profiles/me': answer.answer } })
+      await type('Name', 'Olha')
+      await pressSave()
+      await goBack()
+      await phone.answer('Don\'t save')
+      expect(app.path()).toBe('/me')
+      await act(async () => answer.come(mine({ displayName: 'Olha' })))
+      expect(app.path()).toBe('/me')
+    })
+  })
+
   test('is there once something has changed, and not when that is taken back', async () => {
     await openForm()
     expect(save()).toBeDisabled()

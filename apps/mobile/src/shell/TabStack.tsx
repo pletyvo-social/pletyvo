@@ -35,14 +35,12 @@ export function TabStack() {
         <Stack.Screen name="stickers/[id]/edit" options={{ title: t('stickers.edit') }} />
         <Stack.Screen name="u/[username]/stickers" options={{ title: t('stickers.title') }} />
         <Stack.Screen name="g/[slug]/stickers" options={{ title: t('stickers.group') }} />
-        {['me/photos/index', 'u/[username]/photos/index'].map((name) => (
+        {/* Once it is known whose they are, the page says so. */}
+        {['me/photos/index', 'me/photos/posts', 'u/[username]/photos/index', 'u/[username]/photos/posts', 'albums/[id]'].map((name) => (
           <Stack.Screen key={name} name={name} options={{ title: t('albums.title') }} />
         ))}
-        {['me/photos/posts', 'u/[username]/photos/posts'].map((name) => (
-          <Stack.Screen key={name} name={name} options={{ title: t('albums.fromPosts.title') }} />
-        ))}
         <Stack.Screen name="p/[id]" options={{ title: t('postPage.title') }} />
-        {['u/[username]', 'g/[slug]', 'persona/[name]', 'albums/[id]'].map((name) => (
+        {['u/[username]', 'g/[slug]', 'persona/[name]'].map((name) => (
           <Stack.Screen key={name} name={name} options={{ title: '' }} />
         ))}
         <Stack.Screen name="search" options={{ title: t('search.title') }} />

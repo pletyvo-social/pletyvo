@@ -15,8 +15,8 @@ import { Card } from '../../ui/Card'
 import { OutLink } from '../../ui/OutLink'
 import { LiveText, Text } from '../../ui/Text'
 import { PhotoButton } from '../posts/PhotoButton'
-import type { PhotoAbout } from '../posts/viewing'
 import { Cover } from './Cover'
+import { aboutPerson } from './whose'
 
 /** The person's name, with the mark that it is really them, and their address. */
 export function Names({ view }: { view: ProfileView }) {
@@ -56,7 +56,7 @@ export function Hero({ view, photosAt, remote, seenBy, buttons }: Props) {
   const { accent, coverPattern, avatar, cover } = view.appearance
   const { counts, isOwner } = view
   const letter = { initial: initialOf(name), color: avatarColorOf(view.handle) }
-  const about: PhotoAbout = { name, detail: view.handle, avatar: { ...letter, src: avatar?.smallUrl } }
+  const about = aboutPerson(view)
   const birthday = birthdayOf(view, i18n.resolvedLanguage ?? 'en')
 
   return (

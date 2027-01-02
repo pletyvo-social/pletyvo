@@ -1,5 +1,5 @@
 import { settleWithin } from '@pletyvo/core/settleWithin'
-import { Stack, useRouter } from 'expo-router'
+import { Stack } from 'expo-router'
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, type TextInputInstance, View } from 'react-native'
 import { KeyboardController } from 'react-native-keyboard-controller'
@@ -15,6 +15,7 @@ import { Screen } from '../ui/Screen'
 import { useSides } from '../ui/sides'
 import { spoken } from '../ui/spoken'
 import { Text } from '../ui/Text'
+import { useLeave } from './useLeave'
 import { useUnsaved } from './useUnsaved'
 
 /** How long a keyboard takes to close at the most, in ms: were one not to say that it has, nothing could be saved. */
@@ -34,8 +35,6 @@ type Props = {
   onSubmit: () => Promise<boolean>
   /** The first field that is wrong, once it couldn't be saved for that. It gets the cursor. */
   firstWrong?: () => TextInputInstance | null | undefined
-  /** Where to go then; back without it. */
-  onSaved?: () => void
 }
 
 /**
@@ -43,11 +42,11 @@ type Props = {
  * went wrong with that right under it: both are in view wherever one is in the
  * form, also with the keyboard open. One doesn't leave with changes unasked.
  */
-export function FormPage({ children, submit, changed, waiting = false, failure, onSubmit, firstWrong, onSaved }: Props) {
-  const router = useRouter()
+export function FormPage({ children, submit, changed, waiting = false, failure, onSubmit, firstWrong }: Props) {
   const styles = useStyles()
   const sides = useSides()
   const letGo = useUnsaved(changed)
+  const leave = useLeave()
   const [sending, setSending] = useState(false)
   /** How often it couldn't be saved. */
   const [refused, setRefused] = useState(0)
@@ -62,8 +61,7 @@ export function FormPage({ children, submit, changed, waiting = false, failure, 
       return
     }
     letGo()
-    if (onSaved) onSaved()
-    else router.back()
+    leave()
   }
   // The bar is drawn apart from the page, and not each time that something is written on it.
   const latest = useRef(send)

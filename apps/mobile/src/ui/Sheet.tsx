@@ -22,13 +22,15 @@ type Props = {
   tall?: boolean
   /** It has left the screen. Only then can another sheet or a question open. */
   onClosed?: () => void
-  /** The main thing to do in it: it stays in view, under what scrolls. */
+  /** The main thing to do in it: it stays in view, under what scrolls. With hardly any room left it scrolls along. */
   foot?: ReactNode
   children: ReactNode
 }
 
 /** The handle above the title, and a strip of the page behind. */
 const EDGES = 40
+/** What one writes in needs this much above the main thing to do. */
+const LEAST = 100
 
 /**
  * The phone's own sheet, in place of the web app's dialogs. It stays where it
@@ -47,10 +49,12 @@ export function Sheet({ title, open, onClose, busy = false, tall = false, onClos
   /** From its first opening until it has slid away. */
   const [there, setThere] = useState(open)
   if (open && !there) setThere(true)
-  /** What is left for it above the keyboard: without a limit the title and the cross would leave the screen. */
-  const room = Math.min(height * 0.75, height - top - keyboard - head - (foot ? under : 0) - EDGES)
+  /** What is left under the title, above the keyboard: without a limit the title and the cross would leave the screen. */
+  const left = height - top - keyboard - head - EDGES
+  const apart = !!foot && (tall || left - under >= LEAST)
+  const room = Math.min(height * 0.75, apart ? left - under : left)
   /** On its side an iPhone gives each sheet the whole screen, and would show what is in it in the middle. */
-  const whole = Platform.OS === 'ios' && width > height && { minHeight: height - top - bottom - EDGES }
+  const whole = Platform.OS === 'ios' && width > height && { minHeight: height - top - Math.max(bottom, keyboard) - EDGES }
 
   useEffect(() => {
     if (open) sheet.current?.present()
@@ -95,9 +99,10 @@ export function Sheet({ title, open, onClose, busy = false, tall = false, onClos
             alwaysBounceVertical={false}
           >
             {content}
+            {foot && !apart && <View style={styles.together}>{foot}</View>}
           </ScrollView>
         )}
-        {foot && (
+        {apart && (
           <View testID="sheet foot" style={styles.foot} onLayout={({ nativeEvent }) => setUnder(nativeEvent.layout.height)}>
             {foot}
           </View>
@@ -114,5 +119,6 @@ const useStyles = themed((color) => ({
   head: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingLeft: space[4], paddingRight: space[1] },
   title: { flex: 1 },
   content: { gap: space[3], paddingHorizontal: space[4], paddingTop: space[1], paddingBottom: space[4] },
+  together: { gap: space[2] },
   foot: { gap: space[2], paddingHorizontal: space[4], paddingTop: space[3], paddingBottom: space[4], borderTopWidth: 1, borderColor: color.border },
 }))

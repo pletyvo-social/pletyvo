@@ -1,8 +1,10 @@
 import '@testing-library/react-native'
+import { Platform } from 'react-native'
 import { phone } from '../test/phone'
 import { NoCameraAccess, pickFiles, pickPhotos, takePhoto, takeVideo } from './pick'
 
 beforeEach(() => phone.reset())
+afterEach(() => jest.restoreAllMocks())
 
 const fields = (files: File[]) => files.map(({ name, type, size }) => ({ name, type, size }))
 
@@ -23,6 +25,13 @@ test('asks the phone for photos and videos, as many as fit, in the order they ar
 test('asks for photos alone where videos don’t go, and for one where only one fits', async () => {
   expect(await pickPhotos({ max: 1, videos: false })).toEqual([])
   expect(phone.pickers()).toEqual([expect.objectContaining({ mediaTypes: ['images'], allowsMultipleSelection: false })])
+})
+
+test('lets Android choose how many when more fit than it takes at a time', async () => {
+  await pickPhotos({ max: 200, videos: false })
+  jest.replaceProperty(Platform, 'OS', 'android')
+  for (const max of [100, 101]) await pickPhotos({ max, videos: false })
+  expect(phone.pickers().map((picker) => 'selectionLimit' in picker && picker.selectionLimit)).toEqual([200, 100, 0])
 })
 
 test('names what the phone has no name or type for', async () => {

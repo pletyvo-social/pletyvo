@@ -151,8 +151,9 @@ export function TextField({
 
 const useStyles = themed((color) => ({
   field: { gap: 6 },
-  labels: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space[2] },
-  label: { flexShrink: 1 },
+  // What doesn't fit beside the label goes under it, before a word of the label breaks.
+  labels: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space[2] },
+  label: { marginRight: 'auto' },
   control: {
     flexDirection: 'row',
     alignItems: 'center',

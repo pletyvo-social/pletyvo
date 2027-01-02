@@ -1,6 +1,7 @@
-import type { AlbumList, Post, ProfileView } from '@pletyvo/types'
+import type { Post, ProfileView } from '@pletyvo/types'
 import { act, fireEvent, waitFor } from '@testing-library/react-native'
 import type { Language } from '@pletyvo/i18n'
+import { albumIn, albumOf, albumsOf } from '../../test/albums'
 import { go, goBack, header, openApp, page, press, pull, signedInBefore } from '../../test/app'
 import { phone } from '../../test/phone'
 import { olena, pageOf, pendingOf, pictureOf, postOf, taras } from '../../test/posts'
@@ -13,14 +14,6 @@ const HOST = 'pletyvo.net.ua'
 const tarasIs = (more: Partial<ProfileView> = {}) =>
   profileOf('taras', HOST, { isOwner: false, friendship: 'none', counts: { posts: 1, groups: 2, friends: 3, photos: 0 }, ...more })
 
-const album = (id: string, title: string, photoCount: number) => ({
-  ...{ id, title, photoCount, description: null, cover: null, createdAt: '', updatedAt: '' },
-  previews: photoCount > 0 ? [pictureOf(`of ${id}`)] : [],
-})
-const albumsOf = (more: Partial<AlbumList> = {}): AlbumList => ({
-  ...{ items: [], fromPosts: { photoCount: 0, previews: [] }, recent: [], canCreate: false },
-  ...more,
-})
 const listOf = (...items: Post[]) => ({ items, nextCursor: null })
 
 type Open = { language?: Language; answers?: Answers }
@@ -266,13 +259,15 @@ describe('what a page says of its person', () => {
 describe('the photos', () => {
   const counts = { posts: 1, groups: 0, friends: 0, photos: 12 }
   const albums = albumsOf({
-    items: [album('a1', 'Garden', 7), album('a2', 'Empty', 0), album('a3', 'River', 1)],
+    items: [albumIn('a1', 'Garden', 7), albumIn('a2', 'Empty', 0), albumIn('a3', 'River', 1)],
     fromPosts: { photoCount: 4, previews: [pictureOf('p')] },
   })
 
   test('are the first albums with something in them, and those of posts', async () => {
-    const { app } = await openTaras({ counts }, { answers: { 'GET /profiles/taras/albums': albums } })
+    const { app } = await openTaras({ counts }, { answers: { 'GET /profiles/taras/albums': albums, 'GET /profiles/taras/photos': none, 'GET /albums/a1': albumOf() } })
     await waitFor(() => expect(link('Garden, 7 photos')).toBeOnTheScreen())
+    // Each by its cover alone: they are small here.
+    expect(link('Garden, 7 photos')!.queryAll(({ props }) => props.testID === 'picture')).toHaveLength(1)
     expect(link(/^Empty/)).toBeNull()
     expect(link('River, 1 photo')).toBeOnTheScreen()
     await press('Garden, 7 photos')
@@ -408,7 +403,7 @@ describe('one’s own page', () => {
       { appearance, counts: { posts: 0, groups: 0, friends: 0, photos: 1 } },
       {
         answers: {
-          'GET /profiles/me/albums': albumsOf({ items: [album('a1', 'Garden', 1)] }),
+          'GET /profiles/me/albums': albumsOf({ items: [albumIn('a1', 'Garden', 1)] }),
           'POST /walls/me/posts': postOf({ id: 'p9', author: olena, content: '<p>mine</p>', media }),
         },
       },
@@ -438,12 +433,12 @@ test('all of a page is read again when it is pulled down', async () => {
   const counts = { posts: 1, groups: 0, friends: 0, photos: 1 }
   const { server } = await openTaras(
     { counts },
-    { answers: { 'GET /profiles/taras/albums': albumsOf({ items: [album('a1', 'Garden', 1)] }), 'GET /walls/taras/posts': listOf(postOf()) } },
+    { answers: { 'GET /profiles/taras/albums': albumsOf({ items: [albumIn('a1', 'Garden', 1)] }), 'GET /walls/taras/posts': listOf(postOf()) } },
   )
   await waitFor(() => expect(link('Garden, 1 photo')).toBeOnTheScreen())
   Object.assign(server.answers, {
     'GET /profiles/taras': tarasIs({ counts: { ...counts, posts: 2 }, summary: 'New words' }),
-    'GET /profiles/taras/albums': albumsOf({ items: [album('a1', 'Garden', 9)] }),
+    'GET /profiles/taras/albums': albumsOf({ items: [albumIn('a1', 'Garden', 9)] }),
     'GET /walls/taras/posts': listOf(postOf({ id: 'p2', content: '<p>newer</p>' }), postOf()),
   })
   server.asked.length = 0

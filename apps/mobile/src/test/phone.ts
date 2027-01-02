@@ -635,6 +635,7 @@ export const phone = {
     mockState.copying = null
     mockState.converting = null
     mockState.reader = false
+    mockState.keyboard = 0
     AppState.currentState = 'active'
     jest.mocked<() => void>(TextInput.prototype.focus).mockClear()
     jest.mocked(AccessibilityInfo.sendAccessibilityEvent).mockClear()

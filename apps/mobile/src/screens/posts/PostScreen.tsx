@@ -1,10 +1,10 @@
 import { ApiError, errorText } from '@pletyvo/api-client/api'
 import { getPost } from '@pletyvo/core/posts'
 import { useRead } from '@pletyvo/core/query/useRead'
-import { router, useNavigation } from 'expo-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { open } from '../../shell/open'
+import { useLeave } from '../../shell/useLeave'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { LoadState } from '../../ui/LoadState'
@@ -19,7 +19,7 @@ import { ThreadsOf, useThreads } from './threads'
 export function PostScreen({ id }: { id: string }) {
   const { t } = useTranslation()
   const { loaded, restart, refreshOrThrow } = useRead(['post', id], () => getPost(id))
-  const page = useNavigation()
+  const leave = useLeave()
   const [gone, setGone] = useState(false)
   const { threads, ...comments } = useThreads(id)
 
@@ -61,9 +61,7 @@ export function PostScreen({ id }: { id: string }) {
             onDelete={async (post) => {
               await deleteEverywhere(post)
               leadReader(null, t('post.delete.done'))
-              // The person may have gone on to another page meanwhile: they stay there.
-              if (page.isFocused()) router.back()
-              else setGone(true)
+              leave()
             }}
           />
         </ThreadsOf>

@@ -130,3 +130,25 @@ test('on an iPhone that lies on its side, where the system gives it the whole sc
   await act(async () => phone.window({ width: 874, height: 402, left: 62, right: 62 }))
   expect(body()).toMatchObject({ minHeight: 402 - 40, maxWidth: 640 })
 })
+
+test('where the keyboard leaves too little for both, the main thing to do scrolls along with what one writes', async () => {
+  phone.window({ width: 874, height: 402, bottom: 21, left: 62, right: 62 })
+  await show(
+    <Sheet title="Нова група" open onClose={closed} foot={<Text>Створити</Text>}>
+      <Text>Назва</Text>
+    </Sheet>,
+  )
+  const together = () => within(screen.getByTestId('sheet')).queryByText('Створити') !== null
+  await fireEvent(screen.getByTestId('sheet head'), 'layout', { nativeEvent: { layout: { height: 52 } } })
+  await fireEvent(screen.getByTestId('sheet foot'), 'layout', { nativeEvent: { layout: { height: 77 } } })
+  expect(together()).toBe(false)
+
+  await act(async () => phone.keyboard(224))
+  expect(together()).toBe(true)
+  expect(StyleSheet.flatten(screen.getByTestId('sheet').props.style).maxHeight).toBe(402 - 224 - 52 - 40)
+  // The whole of it fits above the keyboard: an iPhone would push it up, with its title and the field, off the screen.
+  expect(StyleSheet.flatten(screen.getByTestId('sheet head').parent?.props.style).minHeight).toBe(402 - 224 - 40)
+
+  await act(async () => phone.keyboard(0))
+  expect(together()).toBe(false)
+})

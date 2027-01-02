@@ -6,6 +6,7 @@ import {
   launchImageLibraryAsync,
   requestCameraPermissionsAsync,
 } from 'expo-image-picker'
+import { Platform } from 'react-native'
 import { madeJpeg } from './draftFiles'
 import { asFile, type PhoneFile } from './files'
 
@@ -48,7 +49,12 @@ const filesOf = ({ assets }: ImagePickerResult) =>
 /** Any less, and the picker would make each picture anew. */
 const AS_IT_IS: ImagePickerOptions = { quality: 1 }
 
-/** Up to `max` photos, and videos too where they go. */
+/** Android's picker doesn't open for more than this at a time. */
+const ANDROID_MOST = 100
+/** As many as the system lets one choose. */
+const ANY = 0
+
+/** Up to `max` photos, and videos too where they go. On Android there may come more when `max` is large. */
 export async function pickPhotos({ max, videos }: { max: number; videos: boolean }): Promise<(File & PhoneFile)[]> {
   return filesOf(
     await launchImageLibraryAsync({
@@ -56,7 +62,7 @@ export async function pickPhotos({ max, videos }: { max: number; videos: boolean
       mediaTypes: videos ? ['images', 'videos'] : ['images'],
       allowsMultipleSelection: max > 1,
       orderedSelection: true,
-      selectionLimit: max,
+      selectionLimit: Platform.OS === 'android' && max > ANDROID_MOST ? ANY : max,
     }),
   )
 }

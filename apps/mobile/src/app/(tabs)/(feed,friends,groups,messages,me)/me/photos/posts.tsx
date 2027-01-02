@@ -1,5 +1,5 @@
-import { Soon } from '../../../../../screens/Soon'
+import { PostPhotosScreen } from '../../../../../screens/profile/PostPhotosScreen'
 
 export default function Page() {
-  return <Soon page="post photos" />
+  return <PostPhotosScreen />
 }

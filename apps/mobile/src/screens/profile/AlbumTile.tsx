@@ -15,30 +15,47 @@ type Props = {
   detail: string
   /** The cover first; an empty album has none. */
   previews: Media[]
+  /** With three pictures where there are as many, on a card of its own: on the page of all photos. */
+  mosaic?: boolean
 }
 
 /** An album among others: its cover, name and count, as one link. */
-export function AlbumTile({ to, title, detail, previews: [cover] }: Props) {
+export function AlbumTile({ to, title, detail, previews, mosaic = false }: Props) {
   const styles = useStyles()
+  const [cover, ...others] = previews
+  const picture = (image: Media) => (
+    <Image testID="picture" source={{ uri: image.smallUrl }} contentFit="cover" recyclingKey={image.id} style={styles.whole} />
+  )
   return (
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={`${title}, ${detail}`}
       onPress={() => open(to)}
-      style={({ pressed }) => [styles.tile, pressed && pressedStyle]}
+      style={({ pressed }) => [styles.tile, mosaic && styles.card, pressed && pressedStyle]}
     >
-      <View style={styles.picture}>
-        {cover ? (
-          <Image testID="picture" source={{ uri: cover.smallUrl }} contentFit="cover" recyclingKey={cover.id} style={styles.whole} />
-        ) : (
+      <View style={[styles.picture, mosaic && styles.edgeToEdge]}>
+        {!cover ? (
           <Icon name="image" size={28} color="text-muted" />
+        ) : mosaic && others.length >= 2 ? (
+          <View style={styles.three}>
+            <View style={styles.large}>{picture(cover)}</View>
+            <View style={styles.small}>
+              {others.slice(0, 2).map((image) => (
+                <View key={image.id} style={styles.half}>
+                  {picture(image)}
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : (
+          picture(cover)
         )}
       </View>
-      <View>
+      <View style={mosaic && styles.words}>
         <Text weight="bold" numberOfLines={2}>
           {title}
         </Text>
-        <Text size="small" tone="muted" numberOfLines={2}>
+        <Text size="small" tone="muted">
           {detail}
         </Text>
       </View>
@@ -72,4 +89,20 @@ const useStyles = themed((color) => ({
     backgroundColor: color['surface-muted'],
   },
   whole: { width: '100%', height: '100%' },
+  card: {
+    flexGrow: 1,
+    gap: 0,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: color.border,
+    borderRadius: radius.md,
+    borderCurve: 'continuous',
+    backgroundColor: color.surface,
+  },
+  edgeToEdge: { borderRadius: 0, backgroundColor: color.active },
+  words: { gap: 2, paddingVertical: space[3], paddingHorizontal: 14 },
+  three: { flex: 1, alignSelf: 'stretch', flexDirection: 'row', gap: 2 },
+  large: { flex: 2 },
+  small: { flex: 1, gap: 2 },
+  half: { flex: 1 },
 }))

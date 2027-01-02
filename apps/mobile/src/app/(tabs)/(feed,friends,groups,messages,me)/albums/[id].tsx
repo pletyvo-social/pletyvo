@@ -1,5 +1,7 @@
-import { Soon } from '../../../../screens/Soon'
+import { useLocalSearchParams } from 'expo-router'
+import { AlbumScreen } from '../../../../screens/profile/AlbumScreen'
 
 export default function Page() {
-  return <Soon page="album" />
+  const { id } = useLocalSearchParams<{ id: string }>()
+  return <AlbumScreen key={id} id={id} />
 }

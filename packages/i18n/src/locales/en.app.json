@@ -95,6 +95,13 @@
       "leave": "Don't save",
       "stay": "Keep editing"
     },
+    "adding": {
+      "title": "Leave the album?",
+      "body": "The photos that aren't in it yet won't be added.",
+      "leave": "Leave",
+      "stay": "Stay"
+    },
+    "retryAll": "Retry all",
     "date": {
       "none": "Not set",
       "clear": "Clear: {{name}}"

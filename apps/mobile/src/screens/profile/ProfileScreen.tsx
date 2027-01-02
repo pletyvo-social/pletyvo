@@ -1,4 +1,4 @@
-import { ApiError, errorText } from '@pletyvo/api-client/api'
+import { errorText } from '@pletyvo/api-client/api'
 import { photosPath } from '@pletyvo/core/albums'
 import { initialOf, useMyProfile } from '@pletyvo/core/myProfile'
 import { type PostDraft, publishPost } from '@pletyvo/core/posts'
@@ -19,8 +19,10 @@ import { Button } from '../../ui/Button'
 import { Card, CardTitle } from '../../ui/Card'
 import { LoadState } from '../../ui/LoadState'
 import { Notice } from '../../ui/Notice'
+import { NotThere } from '../../ui/NotThere'
 import { Screen } from '../../ui/Screen'
 import { Text } from '../../ui/Text'
+import { useGone } from '../../ui/useGone'
 import { Composer } from '../posts/Composer'
 import { useDeleted } from '../posts/deleted'
 import { PendingPosts } from '../posts/PendingPosts'
@@ -48,7 +50,6 @@ function Profile({ username, onOpened }: Props & { onOpened: () => void }) {
   const { profile: mine } = useMyProfile()
   const profile = useResource<ProfileView>(`/profiles/${wall}`)
   const posts = usePosts(`/walls/${wall}/posts`)
-  const [gone, setGone] = useState(false)
   // Bumped to read their albums again.
   const [photosVersion, setPhotosVersion] = useState(0)
   const { loaded } = profile
@@ -62,28 +63,15 @@ function Profile({ username, onOpened }: Props & { onOpened: () => void }) {
     if (post.wall.handle === view?.handle) count(post, -1)
   })
 
-  /** The person, and once they can be seen all else that isn't there yet: what was here before isn't shown any longer when they have hidden it. */
-  async function refresh() {
-    try {
-      await profile.refreshOrThrow()
-      setPhotosVersion((version) => version + 1)
-      const now = profile.now()
-      if (view && !isWhole(view) && now && isWhole(now)) await posts.refreshOrThrow()
-    } catch (error) {
-      if (!isMissing(error)) throw error
-      setGone(true)
-    }
-  }
+  /** The person, and once they can be seen all else that isn't there yet. */
+  const { gone, refresh } = useGone(loaded.status === 'failed' && loaded.error, async () => {
+    await profile.refreshOrThrow()
+    setPhotosVersion((version) => version + 1)
+    const now = profile.now()
+    if (view && !isWhole(view) && now && isWhole(now)) await posts.refreshOrThrow()
+  })
 
-  if (gone || (loaded.status === 'failed' && isMissing(loaded.error))) {
-    return (
-      <Screen>
-        <Card>
-          <Text>{t('profile.notFound')}</Text>
-        </Card>
-      </Screen>
-    )
-  }
+  if (gone) return <NotThere>{t('profile.notFound')}</NotThere>
   if (!view) {
     return (
       <Screen refresh={refresh}>
@@ -187,8 +175,6 @@ function Profile({ username, onOpened }: Props & { onOpened: () => void }) {
 
 /** Whether there is more to see than who they are: for a banned person, a stranger's eyes or one whose server says no more, there isn't. */
 const isWhole = (view: ProfileView) => !view.banned && !view.friendsOnly && !view.elsewhere
-
-const isMissing = (error: unknown) => error instanceof ApiError && error.status === 404
 
 function OwnButtons() {
   const { t } = useTranslation()
