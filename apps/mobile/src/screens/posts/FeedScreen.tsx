@@ -14,7 +14,7 @@ import { themed } from '../../theme/themed'
 import { OwnAvatar } from '../../ui/ActorAvatar'
 import { Card, CardTitle } from '../../ui/Card'
 import { FilterTabs } from '../../ui/FilterTabs'
-import { Row } from '../../ui/Row'
+import { Row, Rows } from '../../ui/Row'
 import { Text } from '../../ui/Text'
 import { Composer } from './Composer'
 import { PendingPosts } from './PendingPosts'
@@ -88,7 +88,7 @@ function Below({ ready }: { ready: boolean }) {
       <Card>
         <CardTitle>{t('feed.myGroups')}</CardTitle>
         {mine && (
-          <View>
+          <Rows>
             {mine.slice(0, 5).map((group) => (
               <Row key={group.slug} role="link" color="link" label={group.name} onPress={() => open(groupPath(group.slug))} />
             ))}
@@ -98,7 +98,7 @@ function Below({ ready }: { ready: boolean }) {
               label={mine.length > 0 ? t('feed.allGroups', { count: mine.length }) : t('group.listEmpty')}
               onPress={() => open('/groups')}
             />
-          </View>
+          </Rows>
         )}
       </Card>
       <Card>
@@ -112,7 +112,9 @@ function Below({ ready }: { ready: boolean }) {
           {federation.status === 'ready' && ` ${t('feed.yourServerFriends', { count: federation.data.remoteServerCount })}`}
         </Text>
         {server && server.rules.length > 0 && (
-          <Row role="link" color="link" label={t('auth.serverRules')} onPress={() => open(RULES_PATH)} />
+          <Rows>
+            <Row role="link" color="link" label={t('auth.serverRules')} onPress={() => open(RULES_PATH)} />
+          </Rows>
         )}
       </Card>
     </>

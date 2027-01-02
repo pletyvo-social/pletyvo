@@ -8,7 +8,7 @@ import { FIRST_SERVER } from '../../device/settings'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { Icon } from '../../ui/Icon'
-import { Row } from '../../ui/Row'
+import { Row, Rows } from '../../ui/Row'
 import { Screen } from '../../ui/Screen'
 import { Text } from '../../ui/Text'
 import { TextField } from '../../ui/TextField'
@@ -90,16 +90,18 @@ export function ServerPage() {
         </Button>
       </Card>
       <Card>
-        {address !== FIRST_SERVER && (
-          <Row label={new URL(FIRST_SERVER).host} icon="globe" disabled={busy} onPress={() => void goOn(FIRST_SERVER)} />
-        )}
-        <Row
-          label={t('auth.closed.findServer')}
-          icon="search"
-          end={<Icon name="external" size={18} color="text-muted" />}
-          role="link"
-          onPress={() => void Linking.openURL(SERVERS_URL)}
-        />
+        <Rows>
+          {address !== FIRST_SERVER && (
+            <Row label={new URL(FIRST_SERVER).host} icon="globe" disabled={busy} onPress={() => void goOn(FIRST_SERVER)} />
+          )}
+          <Row
+            label={t('auth.closed.findServer')}
+            icon="search"
+            end={<Icon name="external" size={18} color="text-muted" />}
+            role="link"
+            onPress={() => void Linking.openURL(SERVERS_URL)}
+          />
+        </Rows>
       </Card>
     </Screen>
   )

@@ -1,6 +1,6 @@
 import type { ThemeToken } from '@pletyvo/core/themes'
 import type { ReactNode } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, View, type ViewProps } from 'react-native'
 import { IN_BUTTON, useStacked } from '../theme/growth'
 import { radius, space, TOUCH } from '../theme/sizes'
 import { useTheme } from '../theme/ThemeProvider'
@@ -79,9 +79,23 @@ export function Row({ name, onPress, disabled = false, role = 'button', checked,
   )
 }
 
+/**
+ * Lines of a card, right under each other. Each has room of its own above and
+ * below its words, for a finger, so the card's own gap would come on top of it:
+ * they take that much back from it, and reach over nothing.
+ */
+export function Rows({ style, ...rest }: ViewProps) {
+  const styles = useStyles()
+  return <View style={[styles.rows, style]} {...rest} />
+}
+
+/** What a line has above and below its words at the least. */
+const ROOM = space[2]
+
 const useStyles = themed(() => ({
+  rows: { marginVertical: -ROOM },
   row: { borderRadius: radius.sm },
-  line: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: TOUCH, paddingVertical: space[2] },
+  line: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: TOUCH, paddingVertical: ROOM },
   // The mark is nearer to its own words than to those of the next line.
   apart: { paddingVertical: space[4] },
   words: { flex: 1, gap: 2 },
