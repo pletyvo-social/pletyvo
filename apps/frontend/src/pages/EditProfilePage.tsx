@@ -17,6 +17,7 @@ import {
   type MyProfile,
   type PictureFiles,
 } from '@pletyvo/core/myProfile'
+import { usePicturePick } from '@pletyvo/core/usePicturePick'
 import { avatarColorOf, serverOf } from '@pletyvo/core/views'
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -27,8 +28,8 @@ import { Card, CardTitle } from '../components/Card'
 import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
 import { VerifiedBadge } from '../components/VerifiedBadge'
+import { browserFiles } from '../lib/draftImages'
 import { PICTURE_ACCEPT } from '../lib/heic'
-import { useHeicPick } from '../lib/useHeicPick'
 import page from './Page.module.css'
 import profileStyles from './ProfilePage.module.css'
 import styles from './EditProfilePage.module.css'
@@ -59,7 +60,7 @@ export function EditProfilePage() {
   const [errors, setErrors] = useState<Errors>({})
   const [pictureErrors, setPictureErrors] = useState<Partial<Record<Picture, PictureError>>>({})
   const [saving, setSaving] = useState(false)
-  const heic = useHeicPick<Picture>()
+  const heic = usePicturePick<Picture>(browserFiles)
   const [saveError, setSaveError] = useState<{ message: string; details: string[] }>()
   // The picked files, uploaded on save; the draft holds only their previews.
   const files = useRef<PictureFiles>({})

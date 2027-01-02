@@ -3,6 +3,7 @@ import { uploadImage } from '@pletyvo/api-client/media'
 import { ACCENT_TOKEN, IMAGE_TYPES, LIMITS, initialOf, useMyProfile } from '@pletyvo/core/myProfile'
 import { createPersona, deletePersona, PERSONA_LIMITS, personaName, updatePersona, useMyPersonas } from '@pletyvo/core/personas'
 import { useResource } from '@pletyvo/core/useResource'
+import { usePicturePick } from '@pletyvo/core/usePicturePick'
 import { serverOf } from '@pletyvo/core/views'
 import type { Accent, GroupView, OwnerVisibleTo, Persona, PersonaDraft } from '@pletyvo/types'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
@@ -18,8 +19,8 @@ import { LoadState } from '../components/LoadState'
 import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
 import authorStyles from '../components/AuthorMarks.module.css'
+import { browserFiles } from '../lib/draftImages'
 import { PICTURE_ACCEPT } from '../lib/heic'
-import { useHeicPick } from '../lib/useHeicPick'
 import page from './Page.module.css'
 import styles from './PersonasPage.module.css'
 
@@ -54,7 +55,7 @@ export function PersonasPage() {
   const [picture, setPicture] = useState<Picture>({ file: null, url: null })
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
-  const heic = useHeicPick<'avatar'>()
+  const heic = usePicturePick<'avatar'>(browserFiles)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
   const [viewAs, setViewAs] = useState<'member' | 'moderator'>('member')

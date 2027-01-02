@@ -13,6 +13,7 @@ import {
   updateGroup,
 } from '@pletyvo/core/groups'
 import { ACCENT_TOKEN, ACCENTS, COVER_PATTERNS, IMAGE_TYPES, initialOf, LIMITS, useMyProfile } from '@pletyvo/core/myProfile'
+import { usePicturePick } from '@pletyvo/core/usePicturePick'
 import { avatarColorOf, serverOf } from '@pletyvo/core/views'
 import type { Accent, CoverPattern, GroupChange, GroupView, JoinPolicy, PostPolicy } from '@pletyvo/types'
 import { type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
@@ -26,8 +27,8 @@ import cover from '../components/CoverPattern.module.css'
 import { Icon, type IconName } from '../components/Icon'
 import { TextAreaField } from '../components/TextAreaField'
 import { TextField } from '../components/TextField'
+import { browserFiles } from '../lib/draftImages'
 import { PICTURE_ACCEPT } from '../lib/heic'
-import { useHeicPick } from '../lib/useHeicPick'
 import page from './Page.module.css'
 import styles from './CreateGroupPage.module.css'
 
@@ -92,7 +93,7 @@ export function GroupForm({ group, tabs }: { group?: GroupView; tabs?: (busy: bo
   const [errors, setErrors] = useState<Errors>({})
   const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
-  const heic = useHeicPick<Picture>()
+  const heic = usePicturePick<Picture>(browserFiles)
 
   const errorOf = (field: Field) => {
     const e = errors[field]

@@ -1,11 +1,12 @@
+import { usePicturePick } from '@pletyvo/core/usePicturePick'
 import type { GroupProfile } from '@pletyvo/e2ee'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../components/Button'
 import { TextField } from '../../components/TextField'
+import { browserFiles } from '../../lib/draftImages'
 import { PICTURE_ACCEPT } from '../../lib/heic'
 import { groupPicture } from '../../lib/messages/groupPicture'
-import { useHeicPick } from '../../lib/useHeicPick'
 import { ChatDialog } from './ChatDialog'
 import { messagingErrorText } from './errors'
 import { GroupAvatar } from './GroupAvatar'
@@ -41,7 +42,7 @@ function Form({ current, id, onSave, onClose }: Props) {
   const [reading, setReading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<unknown>(null)
-  const heic = useHeicPick<'avatar'>()
+  const heic = usePicturePick<'avatar'>(browserFiles)
   const input = useRef<HTMLInputElement>(null)
   const busy = reading || heic.reading || saving
 

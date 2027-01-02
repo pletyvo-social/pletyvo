@@ -1,25 +1,27 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { heic, jpeg } from '../test/pictures'
-import { readHeic } from './heic'
-import { useHeicPick } from './useHeicPick'
+import './test/askedServer'
+import { usePicturePick } from './usePicturePick'
 
-vi.mock('./heic', async (original) => ({ ...(await original<object>()), readHeic: vi.fn() }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+const jpeg = (name = 'photo.jpg') => new File(['x'], name, { type: 'image/jpeg' })
+const heic = (name = 'photo.heic') => new File(['x'], name, { type: 'image/heic' })
 
 let root: Root
-let form: ReturnType<typeof useHeicPick<'avatar' | 'cover'>>
+let form: ReturnType<typeof usePicturePick<'avatar' | 'cover'>>
 let finish: ((file: File | null) => void)[]
 const done = vi.fn()
 
 beforeEach(() => {
   done.mockReset()
   finish = []
-  vi.mocked(readHeic).mockImplementation(() => new Promise((resolve) => finish.push(resolve)))
+  const device = {
+    isForeign: (file: File) => file.type === 'image/heic',
+    toJpeg: () => new Promise<File | null>((resolve) => finish.push(resolve)),
+  }
   root = createRoot(document.createElement('div'))
   function Form() {
-    form = useHeicPick()
+    form = usePicturePick(device)
     return null
   }
   act(() => root.render(createElement(Form)))
