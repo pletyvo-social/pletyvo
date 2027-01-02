@@ -1,4 +1,5 @@
 import { COMMENT_LIMIT } from '@pletyvo/core/comments'
+import { useMyProfile } from '@pletyvo/core/myProfile'
 import { editWords } from '@pletyvo/core/posts'
 import { postPlainText, postSource } from '@pletyvo/core/postText'
 import { useLike } from '@pletyvo/core/useLike'
@@ -52,6 +53,7 @@ export function CommentItem({ comment, canReact, marked, notDeleted, onShowAnswe
   const styles = useStyles()
   const { minHeight, hitSlop } = useLow()
   const formatAgo = useFormatAgo()
+  const { profile: mine } = useMyProfile()
   const { id, author, content, media, permissions, replyTo, sticker, writtenBy } = comment
   const name = signedName(author)
   const server = author.type === 'person' ? serverOf(author.handle) : undefined
@@ -133,7 +135,7 @@ export function CommentItem({ comment, canReact, marked, notDeleted, onShowAnswe
             <PostText content={content} />
           )}
         </View>
-        {sticker && <SentSticker item={sticker} size={120} />}
+        {sticker && <SentSticker item={sticker} size={120} mine={mine.handle === author.handle && !mine.admin} />}
         {!sticker && !content && media.length === 0 && (
           <Text size="small" tone="muted">
             {t('stickers.removed')}

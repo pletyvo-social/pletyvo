@@ -249,7 +249,7 @@ export function PostCard({ post: given, wallHandle, showHandle = true, onDelete,
       ) : (
         <PostText content={post.content} />
       )}
-      {post.sticker && <SentSticker item={post.sticker} />}
+      {post.sticker && <SentSticker item={post.sticker} mine={mine.handle === author.handle && !mine.admin} />}
       {post.media.length > 0 && (
         <Gallery
           media={post.media}

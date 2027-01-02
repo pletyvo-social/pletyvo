@@ -55,7 +55,9 @@ export function SharedEmbed({ post, preview = false }: Props) {
     >
       <Head post={post} onPress={preview ? undefined : openIt} />
       {preview ? post.content !== '' && <Text numberOfLines={4}>{postPlainText(post.content)}</Text> : <PostText content={post.content} />}
-      {post.sticker && <SentSticker item={post.sticker} size={preview ? 80 : 120} />}
+      {post.sticker && (
+        <SentSticker item={post.sticker} size={preview ? 80 : 120} mine={preview || (profile.handle === author.handle && !profile.admin)} />
+      )}
       {post.media.length > 0 &&
         (preview ? (
           <Thumbs media={post.media} />

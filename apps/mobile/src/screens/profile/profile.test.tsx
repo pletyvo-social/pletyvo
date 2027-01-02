@@ -3,6 +3,7 @@ import { act, fireEvent, waitFor } from '@testing-library/react-native'
 import type { Language } from '@pletyvo/i18n'
 import { albumIn, albumOf, albumsOf } from '../../test/albums'
 import { go, goBack, header, openApp, page, press, pull, signedInBefore } from '../../test/app'
+import { packsOf } from '../../test/packs'
 import { phone } from '../../test/phone'
 import { olena, pageOf, pendingOf, pictureOf, postOf, taras } from '../../test/posts'
 import { type Answers, later, none, offline, profileOf, refuse, serve } from '../../test/server'
@@ -218,7 +219,8 @@ describe('what a page says of its person', () => {
 
   test('leads to their stickers and photos', async () => {
     const counts = { posts: 1, groups: 2, friends: 3, photos: 4, stickerPacks: 1 }
-    const { app } = await openTaras({ counts }, { answers: { 'GET /profiles/taras/albums': albumsOf() } })
+    const answers = { 'GET /profiles/taras/albums': albumsOf(), 'GET /profiles/taras/sticker-packs': packsOf([]) }
+    const { app } = await openTaras({ counts }, { answers })
     await press('1 sticker pack')
     expect(app.path()).toBe('/u/taras/stickers')
     await goBack()
@@ -374,7 +376,8 @@ describe('one’s own page', () => {
   const appearance = profileOf('olena', HOST).appearance
 
   test('leads to what can be changed and seen on it', async () => {
-    const { app } = await openOwn({ counts: { posts: 0, groups: 1, friends: 86, photos: 2, stickerPacks: 0 } }, { answers: { 'GET /profiles/me/albums': albumsOf() } })
+    const counts = { posts: 0, groups: 1, friends: 86, photos: 2, stickerPacks: 0 }
+    const { app } = await openOwn({ counts }, { answers: { 'GET /profiles/me/albums': albumsOf(), 'GET /sticker-packs/mine': packsOf([]) } })
     expect(header().title).toBe('My page')
     expect(text('Profile visible to: everyone')).toBeOnTheScreen()
     expect(page().queryByRole('button', { name: 'Write' })).toBeNull()

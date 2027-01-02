@@ -1,5 +1,5 @@
-import { Soon } from '../../../../../screens/Soon'
+import { StickersScreen } from '../../../../../screens/profile/StickersScreen'
 
 export default function Page() {
-  return <Soon page="stickers" />
+  return <StickersScreen />
 }

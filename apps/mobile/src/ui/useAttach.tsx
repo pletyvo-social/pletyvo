@@ -12,12 +12,14 @@ type Options = {
   /** How many more go in. */
   max: number
   /** Whether videos go too. */
-  videos: boolean
+  videos?: boolean
+  /** Nothing of a camera's fits: only what is on the phone already is offered, and only files of these types. */
+  types?: readonly string[]
   onFiles: (files: File[]) => void
 }
 
 /** Photos and videos for what is being written: `attach` asks where to take them from. */
-export function useAttach({ label, max, videos, onFiles }: Options): {
+export function useAttach({ label, max, videos = false, types, onFiles }: Options): {
   attach: () => void
   /** The system copies what was chosen for the app, which takes a while for a video from the cloud. */
   waiting: boolean
@@ -48,13 +50,13 @@ export function useAttach({ label, max, videos, onFiles }: Options): {
 
   const items: MenuItem[] = [
     { id: 'library', label: t('phone.pick.library'), icon: 'image', onSelect: () => void from(() => pickPhotos({ max, videos })) },
-    { id: 'photo', label: t('phone.pick.photo'), icon: 'camera', onSelect: () => void from(takePhoto) },
+    ...(types ? [] : [{ id: 'photo', label: t('phone.pick.photo'), icon: 'camera' as const, onSelect: () => void from(takePhoto) }]),
     ...(videos ? [{ id: 'video', label: t('phone.pick.video'), icon: 'video' as const, onSelect: () => void from(takeVideo) }] : []),
     {
       id: 'file',
       label: t('phone.pick.file'),
       icon: 'file',
-      onSelect: () => void from(() => pickFiles(videos ? ['image/*', 'video/*'] : ['image/*'])),
+      onSelect: () => void from(() => pickFiles(types ?? (videos ? ['image/*', 'video/*'] : ['image/*']))),
     },
   ]
   return { attach: () => setOpen(true), waiting, menu: <Menu label={label} items={items} open={open} onOpenChange={setOpen} /> }

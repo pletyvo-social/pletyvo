@@ -1,6 +1,6 @@
 import { settleWithin } from '@pletyvo/core/settleWithin'
 import { Stack } from 'expo-router'
-import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createContext, type ReactNode, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, type TextInputInstance, View } from 'react-native'
 import { KeyboardController } from 'react-native-keyboard-controller'
 import { IN_BAR } from '../theme/growth'
@@ -37,6 +37,10 @@ type Props = {
   firstWrong?: () => TextInputInstance | null | undefined
 }
 
+const End = createContext<() => void>(() => undefined)
+/** Leaves the form that a part is in without a question, once what it is about has gone: it was deleted there. */
+export const useEndForm = () => use(End)
+
 /**
  * A page with a form. The button that saves it is in the page's bar, and what
  * went wrong with that right under it: both are in view wherever one is in the
@@ -60,6 +64,9 @@ export function FormPage({ children, submit, changed, waiting = false, failure, 
       setRefused((times) => times + 1)
       return
     }
+    end()
+  }
+  function end() {
     letGo()
     leave()
   }
@@ -85,7 +92,7 @@ export function FormPage({ children, submit, changed, waiting = false, failure, 
         </View>
       )}
       <Screen>
-        {children}
+        <End value={end}>{children}</End>
         {firstWrong && <ToWrong refused={refused} firstWrong={firstWrong} />}
       </Screen>
     </View>

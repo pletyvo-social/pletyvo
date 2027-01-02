@@ -134,4 +134,21 @@ describe('the collection', () => {
     expect(packs.error).toBe('No connection')
     expect(packs.leaving).toBeNull()
   })
+
+  it('says of each pack whether it was taken out', async () => {
+    const said: boolean[] = []
+    const take = (at: number) => act(async () => void packs.uncollect(packs.collection[at]).then((done) => said.push(done)))
+    await take(1)
+    await server.fail('DELETE /sticker-packs/b/collection', lost)
+    await take(1)
+    await server.answer('DELETE /sticker-packs/b/collection', undefined)
+    expect(said).toEqual([false, true])
+  })
+
+  it('no longer says what went wrong once that was read', async () => {
+    await uncollect(1)
+    await server.fail('DELETE /sticker-packs/b/collection', lost)
+    act(() => packs.quiet())
+    expect(packs.error).toBe('')
+  })
 })

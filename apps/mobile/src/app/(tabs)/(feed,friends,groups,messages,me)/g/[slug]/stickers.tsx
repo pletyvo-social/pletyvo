@@ -1,5 +1,7 @@
-import { Soon } from '../../../../../screens/Soon'
+import { useLocalSearchParams } from 'expo-router'
+import { StickersScreen } from '../../../../../screens/profile/StickersScreen'
 
 export default function Page() {
-  return <Soon page="stickers" />
+  const { slug } = useLocalSearchParams<{ slug: string }>()
+  return <StickersScreen key={slug} group={slug} />
 }

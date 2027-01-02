@@ -429,6 +429,8 @@ const measured = (part: unknown, top: () => number, height: number) =>
 measured(View, () => 100 - mockState.scrolled, 200)
 measured(TextInput, () => 100 - mockState.scrolled, 200)
 measured(ScrollView, () => 0, 300)
+// It has a place among the system's views, which Reanimated asks for.
+jest.mocked(ScrollView.prototype.getScrollableNode).mockReturnValue(1)
 
 Alert.alert = (title, body, buttons) => void questions.push({ title: title ?? '', body: body ?? '', buttons: buttons ?? [] })
 Linking.openURL = async (address) => void opened.push(address)

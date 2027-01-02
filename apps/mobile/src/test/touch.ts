@@ -1,5 +1,5 @@
-import { act } from '@testing-library/react-native'
-import { getByGestureTestId } from 'react-native-gesture-handler/jest-utils'
+import { act, fireEvent, type within } from '@testing-library/react-native'
+import { createGestureController, getByGestureTestId } from 'react-native-gesture-handler/jest-utils'
 
 /* Fingers on a part of the app that follows them itself, in the clock of Jest. */
 
@@ -71,6 +71,64 @@ export function hand(name: string) {
     async swipe(from: Point, to: Point, ms = 600) {
       await fingers.drag(from, to, ms)
       await fingers.up()
+    },
+  }
+  return fingers
+}
+
+type Found = Pick<ReturnType<typeof within>, 'getByTestId' | 'getAllByTestId'>
+type Size = {
+  /** Of all the parts together. */
+  width: number
+  /** Of each. */
+  height: number
+}
+
+/**
+ * A finger on the parts that one puts into order by dragging (`ui/Sortable`).
+ * They are laid out first, since here nothing has a size by itself.
+ */
+export async function sorter(on: Found, { width, height }: Size) {
+  const layout = (part: ReturnType<Found['getByTestId']>, size: object) => fireEvent(part, 'layout', { nativeEvent: { layout: size } })
+  await layout(on.getByTestId('sortable'), { width })
+  for (const cell of on.getAllByTestId('cell')) await layout(cell, { height })
+
+  const finger = createGestureController('sortable')
+  let from: Point = [0, 0]
+  let at: Point = from
+  const say = (what: 'activate' | 'update' | 'end' | 'cancel') =>
+    act(async () => {
+      const [x, y] = at
+      if (what === 'activate') finger.begin({ x, y })
+      finger[what]({ x, y, absoluteX: x, absoluteY: y + 200, translationX: x - from[0], translationY: y - from[1] })
+      // Until the thread that draws has told the app.
+      jest.advanceTimersByTime(20)
+    })
+  const settle = () => act(async () => jest.advanceTimersByTime(400))
+  const fingers = {
+    /** Holds what is here until it comes along. */
+    async hold(where: Point) {
+      from = at = where
+      await say('activate')
+    },
+    async drag(to: Point) {
+      at = to
+      await say('update')
+    },
+    async drop() {
+      await say('end')
+      await settle()
+    },
+    /** The system takes the touch for itself. */
+    async lose() {
+      await say('cancel')
+      await settle()
+    },
+    /** Takes what is here to there. */
+    async move(where: Point, to: Point) {
+      await fingers.hold(where)
+      await fingers.drag(to)
+      await fingers.drop()
     },
   }
   return fingers

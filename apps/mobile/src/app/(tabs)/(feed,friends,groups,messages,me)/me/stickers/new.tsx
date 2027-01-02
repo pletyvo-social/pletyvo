@@ -1,5 +1,5 @@
-import { Soon } from '../../../../../screens/Soon'
+import { StickerEditor } from '../../../../../screens/profile/StickerEditor'
 
 export default function Page() {
-  return <Soon page="new pack" />
+  return <StickerEditor />
 }

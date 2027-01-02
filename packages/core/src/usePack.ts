@@ -43,13 +43,16 @@ export function usePack(path: string, { selected, changed }: Options) {
     choose,
     busy,
     error,
-    /** Adds the pack to one's collection, or takes it out. */
-    async collect() {
-      if (!pack || busy) return
+    /** Forgets the error: what it was about isn't asked for any more. */
+    quiet: () => setError(''),
+    /** Adds the pack to one's collection, or takes it out: true once that is done. */
+    async collect(): Promise<boolean> {
+      if (!pack || busy) return false
       const inCollection = !pack.inCollection
-      if (!(await ask(`/sticker-packs/${pack.id}/collection`, { method: inCollection ? 'PUT' : 'DELETE' }))) return
+      if (!(await ask(`/sticker-packs/${pack.id}/collection`, { method: inCollection ? 'PUT' : 'DELETE' }))) return false
       update((now) => ({ ...now, inCollection }))
       void refresh()
+      return true
     },
     /** For an administrator: deletes the picked sticker, or the whole pack, for good. True once it is gone. */
     async takeDown(what: 'sticker' | 'pack', reason: string): Promise<boolean> {

@@ -35,6 +35,7 @@ export function TabStack() {
         <Stack.Screen name="stickers/[id]/edit" options={{ title: t('stickers.edit') }} />
         <Stack.Screen name="u/[username]/stickers" options={{ title: t('stickers.title') }} />
         <Stack.Screen name="g/[slug]/stickers" options={{ title: t('stickers.group') }} />
+        <Stack.Screen name="g/[slug]/stickers/new" options={{ title: t('stickers.new') }} />
         {/* Once it is known whose they are, the page says so. */}
         {['me/photos/index', 'me/photos/posts', 'u/[username]/photos/index', 'u/[username]/photos/posts', 'albums/[id]'].map((name) => (
           <Stack.Screen key={name} name={name} options={{ title: t('albums.title') }} />

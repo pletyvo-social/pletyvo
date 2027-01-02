@@ -2,6 +2,7 @@ import {
   createContext,
   forwardRef,
   type ReactNode,
+  type RefObject,
   use,
   useCallback,
   useEffect,
@@ -30,9 +31,24 @@ const ROW = 110
 const LINE = 36
 
 type Where = 'nearest' | 'middle'
-type Page = { reveal: (part: HostInstance | null, where?: Where, glide?: boolean) => void; keepRoom: (points: number) => void }
+type Page = {
+  reveal: (part: HostInstance | null, where?: Where, glide?: boolean) => void
+  keepRoom: (points: number) => void
+  /** What scrolls. */
+  scroller: RefObject<KeyboardAwareScrollViewRef | null>
+  /** Tells between which lines of the window the page is in view: under its header, above the system's bars and the keyboard. */
+  inView: (then: (first: number, last: number) => void) => void
+}
 
-const Page = createContext<Page>({ reveal: () => undefined, keepRoom: () => undefined })
+const Page = createContext<Page>({
+  reveal: () => undefined,
+  keepRoom: () => undefined,
+  scroller: { current: null },
+  inView: () => undefined,
+})
+
+/** The page that a part is on. */
+export const usePage = () => use(Page)
 
 /** Scrolls the page so that a part of it is in view: as little as that takes, or until it is in the middle. It glides there, unless told not to. */
 export const useReveal = () => use(Page).reveal
@@ -120,13 +136,17 @@ export const PageScroll = forwardRef<KeyboardAwareScrollViewRef, Props>(function
     return () => opening.remove()
   }, [height, growth])
 
-  const page = useMemo<Page>(
-    () => ({
+  const page = useMemo<Page>(() => {
+    const inView: Page['inView'] = (then) =>
+      scroll.current?.measureInWindow((_x, top, _width, tall) =>
+        then(top + space[3], Math.min(top + tall - covered, height - KeyboardController.state().height) - space[3]),
+      )
+    return {
       keepRoom,
+      scroller: scroll,
+      inView,
       reveal(part, where = 'nearest', glide = true) {
-        scroll.current?.measureInWindow((_x, top, _width, tall) => {
-          const first = top + space[3]
-          const last = Math.min(top + tall - covered, height - KeyboardController.state().height) - space[3]
+        inView((first, last) => {
           part?.measureInWindow((_partX, y, _partWidth, partTall) => {
             const below = y + partTall - last
             let by = 0
@@ -139,9 +159,8 @@ export const PageScroll = forwardRef<KeyboardAwareScrollViewRef, Props>(function
           })
         })
       },
-    }),
-    [height, covered, still],
-  )
+    }
+  }, [height, covered, still])
 
   return (
     <KeyboardAwareScrollView

@@ -1,5 +1,7 @@
-import { Soon } from '../../../../../screens/Soon'
+import { useLocalSearchParams } from 'expo-router'
+import { StickerEditor } from '../../../../../screens/profile/StickerEditor'
 
 export default function Page() {
-  return <Soon page="edit pack" />
+  const { id } = useLocalSearchParams<{ id: string }>()
+  return <StickerEditor key={id} id={id} />
 }

@@ -17,6 +17,10 @@
     "download": "Save or share",
     "openOriginal": null
   },
+  "stickers": {
+    "cover": "Hold a sticker and drag it to change the order. The first one is the cover.",
+    "confirm": "The files will be deleted for good, including stickers already sent."
+  },
   "notifications": {
     "noWorker": null,
     "pushService": "Couldn't turn on notifications: the service that delivers them isn't answering. Try again later."
@@ -127,6 +131,19 @@
     "commentDeleted": "Comment deleted.",
     "commentActions": "Actions for {{name}}'s comment",
     "expanded": "expanded",
-    "collapsed": "collapsed"
+    "collapsed": "collapsed",
+    "packs": {
+      "actions": "Pack actions",
+      "actionsOf": "Pack “{{name}}” actions",
+      "order": "Hold a pack and drag it to change the order.",
+      "collected": "Added to your collection.",
+      "uncollected": "Removed from your collection.",
+      "place": "Place in the pack",
+      "deleteTitle": "Delete the pack “{{name}}”?",
+      "deleteBody": "Sent stickers will remain visible.",
+      "takeSticker": "Remove this sticker for good?",
+      "takePack": "Remove this pack for good?",
+      "reason": "Reason (optional)"
+    }
   }
 }

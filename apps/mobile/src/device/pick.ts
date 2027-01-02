@@ -56,13 +56,14 @@ const ANY = 0
 
 /** Up to `max` photos, and videos too where they go. On Android there may come more when `max` is large. */
 export async function pickPhotos({ max, videos }: { max: number; videos: boolean }): Promise<(File & PhoneFile)[]> {
+  const most = Platform.OS === 'android' ? ANDROID_MOST : Number.MAX_SAFE_INTEGER
   return filesOf(
     await launchImageLibraryAsync({
       ...AS_IT_IS,
       mediaTypes: videos ? ['images', 'videos'] : ['images'],
       allowsMultipleSelection: max > 1,
       orderedSelection: true,
-      selectionLimit: Platform.OS === 'android' && max > ANDROID_MOST ? ANY : max,
+      selectionLimit: max > most ? ANY : max,
     }),
   )
 }
@@ -85,7 +86,7 @@ export async function takePhoto(): Promise<(File & PhoneFile)[]> {
 export const takeVideo = () => camera('videos')
 
 /** Files of these types, as in `image/*`. */
-export async function pickFiles(types: string[]): Promise<(File & PhoneFile)[]> {
-  const { assets } = await getDocumentAsync({ type: types, multiple: true })
+export async function pickFiles(types: readonly string[]): Promise<(File & PhoneFile)[]> {
+  const { assets } = await getDocumentAsync({ type: [...types], multiple: true })
   return (assets ?? []).map(({ uri, name, mimeType, size }) => fileOf({ uri, name, type: mimeType, size }))
 }

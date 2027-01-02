@@ -50,8 +50,9 @@ export function usePacks(of: PacksOf) {
     /** Those of the person or the group itself. */
     own: mine ? packs.filter((pack) => pack.mine) : packs,
     collection,
-    /** Why the collection couldn't be changed. */
+    /** Why the collection couldn't be changed: until the next change, or `quiet()`. */
     error,
+    quiet: () => setError(''),
     /** The pack that is being taken out of the collection. */
     leaving,
     /** Moves a pack in the collection: it shows at once, and goes back if the server says no. */
@@ -75,14 +76,17 @@ export function usePacks(of: PacksOf) {
         if (turn === orders.current) held.current = undefined
       })
     },
-    async uncollect({ id }: Pack) {
+    /** Takes a pack out of the collection: true once it is. */
+    async uncollect({ id }: Pack): Promise<boolean> {
       setError('')
       setLeaving(id)
       try {
         await inOrder(() => api(`/sticker-packs/${id}/collection`, { method: 'DELETE' }))
         update((list) => ({ ...list, packs: list.packs.filter((pack) => pack.id !== id) }))
+        return true
       } catch (failure) {
         setError(errorText(failure))
+        return false
       } finally {
         setLeaving(null)
       }

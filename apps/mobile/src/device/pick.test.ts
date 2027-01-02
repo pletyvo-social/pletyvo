@@ -34,6 +34,11 @@ test('lets Android choose how many when more fit than it takes at a time', async
   expect(phone.pickers().map((picker) => 'selectionLimit' in picker && picker.selectionLimit)).toEqual([200, 100, 0])
 })
 
+test('lets one choose as many as one likes where there is no limit', async () => {
+  await pickPhotos({ max: Infinity, videos: false })
+  expect(phone.pickers()).toEqual([expect.objectContaining({ allowsMultipleSelection: true, selectionLimit: 0 })])
+})
+
 test('names what the phone has no name or type for', async () => {
   phone.chooses({ name: null, type: null, size: 5, seconds: 3 }, { name: 'ложка.PNG', type: null, size: 6 }, { name: 'щось', type: null, size: 7 })
   const [video, picture, unknown] = await pickPhotos({ max: 10, videos: true })

@@ -38,6 +38,18 @@ it('opens at the sticker it was opened from, and at another one picked in it', a
   expect(pack.chosen?.caption).toBe('s1')
 })
 
+it('says whether the pack was collected', async () => {
+  open('/sticker-packs/p1')
+  await server.answer('/sticker-packs/p1', PACK)
+  const said: boolean[] = []
+  const collect = () => act(async () => void pack.collect().then((done) => said.push(done)))
+  await collect()
+  await server.fail('PUT /sticker-packs/p1/collection', lost)
+  await collect()
+  await server.answer('PUT /sticker-packs/p1/collection', undefined)
+  expect(said).toEqual([false, true])
+})
+
 it('adds the pack to the collection, takes it out again, and tells whoever lists it', async () => {
   open('/sticker-packs/p1')
   await server.answer('/sticker-packs/p1', PACK)
@@ -75,6 +87,8 @@ it('takes down a sticker or the pack for an administrator, with the reason', asy
   expect(outcomes).toEqual([true, false])
   expect(changed).toHaveBeenCalledOnce()
   expect(pack.error).toBe('No connection')
+  act(() => pack.quiet())
+  expect(pack.error).toBe('')
 })
 
 it('lets an administrator take down a sticker of a pack that doesn’t open for them', async () => {

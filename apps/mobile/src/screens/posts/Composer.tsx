@@ -127,7 +127,7 @@ export function Composer({ wall, place, label, placeholder, onPublish, avatar, t
               {t('stickers.warning')}
             </Text>
           )}
-          <SentSticker item={sticker} />
+          <SentSticker item={sticker} mine />
           <Button
             ref={unstick}
             variant="secondary"

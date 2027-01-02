@@ -13,7 +13,7 @@ import {
   WALL_POLICIES,
   withSection,
 } from '@pletyvo/core/myProfile'
-import { EARLIEST_BIRTH_DATE, latestBirthDate, leftToSay, type ProfileErrors, useProfileForm } from '@pletyvo/core/useProfileForm'
+import { EARLIEST_BIRTH_DATE, latestBirthDate, type ProfileErrors, useProfileForm } from '@pletyvo/core/useProfileForm'
 import { avatarColorOf } from '@pletyvo/core/views'
 import type { Accent } from '@pletyvo/types'
 import { type ReactNode, useRef, useState } from 'react'
@@ -30,6 +30,7 @@ import { Button, pressedStyle } from '../../ui/Button'
 import { Card, CardTitle } from '../../ui/Card'
 import { Chip, Chips } from '../../ui/Chip'
 import { Choice, Select } from '../../ui/Choice'
+import { LeftToSay } from '../../ui/Counted'
 import { DateField } from '../../ui/DateField'
 import { spoken } from '../../ui/spoken'
 import { LiveText, Text } from '../../ui/Text'
@@ -137,7 +138,7 @@ export function EditProfileScreen() {
           maxLength={LIMITS.displayName}
           value={draft.displayName}
           onChangeText={(text) => set('displayName', text)}
-          aside={<Counter value={draft.displayName} max={LIMITS.displayName} />}
+          aside={<LeftToSay value={draft.displayName} max={LIMITS.displayName} />}
           error={errors.displayName && t(`profileEdit.errors.${errors.displayName}`)}
         />
         <View style={styles.address}>
@@ -156,7 +157,7 @@ export function EditProfileScreen() {
           value={draft.summary}
           onChangeText={(text) => set('summary', text)}
           placeholder={t('profileEdit.summaryPlaceholder')}
-          aside={<Counter value={draft.summary} max={LIMITS.summary} />}
+          aside={<LeftToSay value={draft.summary} max={LIMITS.summary} />}
         />
         <TextField
           label={t('profileEdit.location')}
@@ -175,7 +176,7 @@ export function EditProfileScreen() {
           value={draft.music}
           onChangeText={(text) => set('music', text)}
           placeholder={t('profileEdit.musicPlaceholder')}
-          aside={<Counter value={draft.music} max={LIMITS.music} />}
+          aside={<LeftToSay value={draft.music} max={LIMITS.music} />}
         />
         <TextField
           label={t('profile.blocks.quote')}
@@ -185,7 +186,7 @@ export function EditProfileScreen() {
           value={draft.quote}
           onChangeText={(text) => set('quote', text)}
           placeholder={t('profileEdit.quotePlaceholder')}
-          aside={<Counter value={draft.quote} max={LIMITS.quote} />}
+          aside={<LeftToSay value={draft.quote} max={LIMITS.quote} />}
         />
         <DateField
           label={t('profileEdit.birthDate')}
@@ -305,18 +306,6 @@ function firstWrong(errors: ProfileErrors, name: TextInputInstance | null, links
   if (errors.displayName) return name
   const [first] = Object.entries(errors.links ?? {})
   return first && links.get(`${first[0]} ${first[1].label ? 'label' : 'url'}`)
-}
-
-/** How many more characters fit, once that is worth saying. */
-function Counter({ value, max }: { value: string; max: number }) {
-  const { t } = useTranslation()
-  const left = leftToSay(value, max)
-  if (left === null) return null
-  return (
-    <Text size="tiny" tone="muted" accessibilityLabel={t('composer.left', { count: left })} style={{ fontVariant: ['tabular-nums'] }}>
-      {left}
-    </Text>
-  )
 }
 
 /** A few parts of the form that belong together, under a heading of their own. */
