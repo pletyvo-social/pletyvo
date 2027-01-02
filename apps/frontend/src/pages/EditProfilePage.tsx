@@ -1,12 +1,9 @@
-import { ApiError } from '@pletyvo/api-client/api'
 import {
   ACCENT_TOKEN,
   ACCENTS,
   BIRTH_DATE_VISIBILITIES,
   COVER_PATTERNS,
-  IMAGE_TYPES,
   initialOf,
-  isWebUrl,
   nameOf,
   LIMITS,
   OPTIONAL_SECTIONS,
@@ -15,11 +12,10 @@ import {
   WALL_POLICIES,
   withSection,
   type MyProfile,
-  type PictureFiles,
 } from '@pletyvo/core/myProfile'
-import { usePicturePick } from '@pletyvo/core/usePicturePick'
+import { EARLIEST_BIRTH_DATE, latestBirthDate, leftToSay, useProfileForm } from '@pletyvo/core/useProfileForm'
 import { avatarColorOf, serverOf } from '@pletyvo/core/views'
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useId, useRef, type ChangeEvent, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Avatar } from '../components/Avatar'
@@ -34,159 +30,39 @@ import page from './Page.module.css'
 import profileStyles from './ProfilePage.module.css'
 import styles from './EditProfilePage.module.css'
 
-
 /** Swatch labels reuse the palette's colour names. */
 const ACCENT_NAME = { sand: 'sand', oak: 'oak', grey_wood: 'greyWood', beige: 'beige' } as const
 
 type Picture = 'avatar' | 'cover'
-type PictureError = 'type' | 'size' | 'broken'
-/** Keys under profileEdit.errors, translated at render time so they follow the language. */
-type Errors = {
-  displayName?: 'nameRequired'
-  birthDate?: 'birthDate'
-  links?: Record<number, { label?: 'linkLabel'; url?: 'linkUrl' }>
-}
-
-/** Today in UTC, `YYYY-MM-DD`, as the backend checks a birthday. */
-const today = () => new Date().toISOString().slice(0, 10)
-const EARLIEST_BIRTH_DATE = '1900-01-01'
 
 export function EditProfilePage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { hash } = useLocation()
-  const { profile, save } = useMyProfile()
-  const [draft, setDraft] = useState<MyProfile>(profile)
-  const [errors, setErrors] = useState<Errors>({})
-  const [pictureErrors, setPictureErrors] = useState<Partial<Record<Picture, PictureError>>>({})
-  const [saving, setSaving] = useState(false)
-  const heic = usePicturePick<Picture>(browserFiles)
-  const [saveError, setSaveError] = useState<{ message: string; details: string[] }>()
-  // The picked files, uploaded on save; the draft holds only their previews.
-  const files = useRef<PictureFiles>({})
-  // Object URLs made for those previews, revoked once replaced, removed or left.
-  // The saved profile shows the server's copies, so none outlives the editor.
-  const previews = useRef(new Set<string>())
+  const { profile } = useMyProfile()
+  const form = useProfileForm(browserFiles)
+  const { draft, set, errors, pictureErrors, dirty, saving, reading, failure } = form
   const ids = { birthVis: useId(), avatarHint: useId(), coverHint: useId() }
   const avatarInput = useRef<HTMLInputElement>(null)
   const coverInput = useRef<HTMLInputElement>(null)
-
-  const dirty = JSON.stringify(draft) !== JSON.stringify(profile)
-
-  useEffect(() => {
-    const urls = previews.current
-    return () => {
-      urls.forEach((url) => URL.revokeObjectURL(url))
-      urls.clear()
-    }
-  }, [])
 
   // "Appearance" on the profile page links straight to that card.
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
   }, [hash])
 
-  function set<K extends keyof MyProfile>(key: K, value: MyProfile[K]) {
-    setDraft((d) => ({ ...d, [key]: value }))
-  }
-
-  function dropPreview(url: string | undefined) {
-    if (url && previews.current.delete(url)) URL.revokeObjectURL(url)
-  }
-
   function pickPicture(kind: Picture, e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = '' // choosing the same file again still fires change
-    if (file) heic.read(kind, file, (ready) => takePicture(kind, ready))
-  }
-
-  function takePicture(kind: Picture, file: File | null) {
-    if (!file) return setPictureErrors((p) => ({ ...p, [kind]: 'broken' }))
-    const error: PictureError | undefined = !IMAGE_TYPES.includes(file.type)
-      ? 'type'
-      : file.size > LIMITS.uploadBytes
-        ? 'size'
-        : undefined
-    setPictureErrors((p) => ({ ...p, [kind]: error }))
-    if (error) return
-    files.current[kind] = file
-    const key = kind === 'avatar' ? 'avatarUrl' : 'coverUrl'
-    dropPreview(draft[key])
-    const url = URL.createObjectURL(file)
-    previews.current.add(url)
-    set(key, url)
-  }
-
-  function removePicture(kind: Picture) {
-    heic.cancel(kind)
-    setPictureErrors((p) => ({ ...p, [kind]: undefined }))
-    delete files.current[kind]
-    const key = kind === 'avatar' ? 'avatarUrl' : 'coverUrl'
-    dropPreview(draft[key])
-    set(key, undefined)
-  }
-
-  function setLink(index: number, field: 'label' | 'url', value: string) {
-    set(
-      'links',
-      draft.links.map((l, i) => (i === index ? { ...l, [field]: value } : l)),
-    )
-  }
-
-  /** Checks the draft as shown, so link errors keep the indices of its rows. */
-  function validate(d: MyProfile): Errors {
-    const next: Errors = {}
-    if (!d.displayName.trim()) next.displayName = 'nameRequired'
-    // `noValidate` skips the input's own min and max: a typed year can be anything.
-    if (d.birthDate && (d.birthDate < EARLIEST_BIRTH_DATE || d.birthDate > today())) next.birthDate = 'birthDate'
-    d.links.forEach((l, i) => {
-      const label = l.label.trim()
-      const url = l.url.trim()
-      if (!label && !url) return // an empty row is dropped on save
-      const e = {
-        label: label ? undefined : ('linkLabel' as const),
-        url: isWebUrl(url) ? undefined : ('linkUrl' as const),
-      }
-      if (e.label || e.url) next.links = { ...next.links, [i]: e }
-    })
-    return next
+    if (file) form.pick(kind, file)
   }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (heic.reading) return
-    const next = validate(draft)
-    setErrors(next)
-    if (next.displayName || next.birthDate || next.links) {
-      document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
-      return
-    }
-    const cleaned: MyProfile = {
-      ...draft,
-      displayName: draft.displayName.trim(),
-      summary: draft.summary.trim(),
-      location: draft.location.trim(),
-      music: draft.music.trim(),
-      quote: draft.quote.trim(),
-      // A row left completely empty is just dropped.
-      links: draft.links
-        .map((l) => ({ label: l.label.trim(), url: l.url.trim() }))
-        .filter((l) => l.label || l.url),
-    }
-    setSaving(true)
-    setSaveError(undefined)
-    try {
-      await save(cleaned, files.current)
+    if (await form.submit()) {
       void navigate('/me')
       window.scrollTo(0, 0)
-    } catch (error) {
-      setSaving(false)
-      setSaveError(
-        error instanceof ApiError
-          ? { message: error.message, details: error.issues.map((issue) => issue.message) }
-          : { message: t('app.errors.unexpected'), details: [] },
-      )
-    }
+    } else document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
   }
 
   const coverToken = ACCENT_TOKEN[draft.accent]
@@ -201,7 +77,7 @@ export function EditProfilePage() {
       onSubmit={(e) => void onSubmit(e)}
       noValidate
       // Picked pictures and choices aren't text: a hidden tab keeps them too (lib/appUpdate.ts).
-      data-unsent={dirty || heic.reading || undefined}
+      data-unsent={dirty || reading || undefined}
     >
       <div className={styles.heading}>
         <h1 className={styles.title}>{t('profileEdit.title')}</h1>
@@ -254,7 +130,7 @@ export function EditProfilePage() {
               has={Boolean(draft.avatarUrl)}
               error={pictureError('avatar')}
               onPick={() => avatarInput.current?.click()}
-              onRemove={() => removePicture('avatar')}
+              onRemove={() => form.removePicture('avatar')}
             />
             <PictureControl
               title={t('profileEdit.cover')}
@@ -263,7 +139,7 @@ export function EditProfilePage() {
               has={Boolean(draft.coverUrl)}
               error={pictureError('cover')}
               onPick={() => coverInput.current?.click()}
-              onRemove={() => removePicture('cover')}
+              onRemove={() => form.removePicture('cover')}
             />
             <input
               ref={avatarInput}
@@ -411,7 +287,7 @@ export function EditProfilePage() {
               name="bday"
               autoComplete="bday"
               min={EARLIEST_BIRTH_DATE}
-              max={today()}
+              max={latestBirthDate()}
               value={draft.birthDate}
               onChange={(e) => set('birthDate', e.target.value)}
               error={errors.birthDate && t(`profileEdit.errors.${errors.birthDate}`)}
@@ -457,7 +333,7 @@ export function EditProfilePage() {
                     label={t('profileEdit.linkLabel')}
                     maxLength={LIMITS.linkLabel}
                     value={link.label}
-                    onChange={(ev) => setLink(i, 'label', ev.target.value)}
+                    onChange={(ev) => form.setLink(i, 'label', ev.target.value)}
                     error={e?.label && t(`profileEdit.errors.${e.label}`)}
                     className={styles.linkLabel}
                   />
@@ -470,7 +346,7 @@ export function EditProfilePage() {
                     placeholder="https://"
                     maxLength={2000}
                     value={link.url}
-                    onChange={(ev) => setLink(i, 'url', ev.target.value)}
+                    onChange={(ev) => form.setLink(i, 'url', ev.target.value)}
                     error={e?.url && t(`profileEdit.errors.${e.url}`)}
                     className={styles.grow}
                   />
@@ -478,13 +354,7 @@ export function EditProfilePage() {
                     variant="secondary"
                     className={styles.removeLink}
                     aria-label={t('profileEdit.removeLink', { label: link.label || link.url || i + 1 })}
-                    onClick={() => {
-                      set(
-                        'links',
-                        draft.links.filter((_, j) => j !== i),
-                      )
-                      setErrors((er) => ({ ...er, links: undefined }))
-                    }}
+                    onClick={() => form.removeLink(i)}
                   >
                     {t('profileEdit.remove')}
                   </Button>
@@ -495,7 +365,7 @@ export function EditProfilePage() {
         )}
         {draft.links.length < LIMITS.links && (
           <div>
-            <Button variant="secondary" size="sm" onClick={() => set('links', [...draft.links, { label: '', url: '' }])}>
+            <Button variant="secondary" size="sm" onClick={form.addLink}>
               {t('profileEdit.addLink')}
             </Button>
           </div>
@@ -531,12 +401,12 @@ export function EditProfilePage() {
         />
       </Card>
 
-      {saveError && (
+      {failure && (
         <div className={styles.saveError} role="alert">
-          <p>{saveError.message}</p>
-          {saveError.details.length > 0 && (
+          <p>{failure.message}</p>
+          {failure.details.length > 0 && (
             <ul>
-              {saveError.details.map((detail) => (
+              {failure.details.map((detail) => (
                 <li key={detail}>{detail}</li>
               ))}
             </ul>
@@ -546,12 +416,12 @@ export function EditProfilePage() {
 
       <div className={styles.actions}>
         <span className={styles.status} role="status">
-          {heic.reading ? t('composer.preparing') : saving ? t('profileEdit.saving') : dirty ? t('profileEdit.unsaved') : ''}
+          {reading ? t('composer.preparing') : saving ? t('profileEdit.saving') : dirty ? t('profileEdit.unsaved') : ''}
         </span>
         <Link to="/me" className={styles.cancel}>
           {t('profileEdit.cancel')}
         </Link>
-        <Button type="submit" disabled={!dirty || saving || heic.reading} className={styles.save}>
+        <Button type="submit" disabled={!dirty || saving || reading} className={styles.save}>
           {t('profileEdit.save')}
         </Button>
       </div>
@@ -560,11 +430,8 @@ export function EditProfilePage() {
 }
 
 function Counter({ value, max }: { value: string; max: number }) {
-  // UTF-16 units, as `maxLength` and the backend count them.
-  const left = max - value.length
-  // Only worth showing once the limit is near.
-  if (left > max * 0.2) return null
-  return <span className={styles.counter}>{left}</span>
+  const left = leftToSay(value, max)
+  return left === null ? null : <span className={styles.counter}>{left}</span>
 }
 
 function PictureControl(props: {
