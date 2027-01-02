@@ -1,12 +1,12 @@
 import { ApiError, errorText } from "@pletyvo/api-client/api";
-import { albumPath, photosPath } from "@pletyvo/core/albums"
-import { friendsCountAfter } from "@pletyvo/core/friends";
+import { photosPath } from "@pletyvo/core/albums"
 import { ACCENT_TOKEN, initialOf, useMyProfile } from "@pletyvo/core/myProfile"
 import { publishPost } from "@pletyvo/core/posts"
+import { albumTiles, birthdayOf, blocksOf, ownPhotosIn, PROFILE_ALBUMS, type ProfileBlock, withFriendship, withPost } from "@pletyvo/core/profilePage"
 import { usePosts } from "@pletyvo/core/usePosts";
 import { useResource } from "@pletyvo/core/useResource";
 import { actorName, avatarColorOf, serverOf } from "@pletyvo/core/views"
-import type { AlbumList, Friendship, Post, ProfileSection, ProfileView } from '@pletyvo/types'
+import type { AlbumList, Friendship, Post, ProfileView } from '@pletyvo/types'
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
@@ -47,24 +47,10 @@ function Profile({ onOpened }: { onOpened: () => void }) {
   const posts = usePosts(`/walls/${wall}/posts`);
   // Bumped when the person's own photos in posts change, to read the albums again.
   const [photosVersion, setPhotosVersion] = useState(0);
-  /**
-   * Counts a post in or out; its pictures count among the person's photos
-   * when it is their own, on their own wall.
-   */
+  /** Counts a post in or out. */
   const recount = (post: Post, by: 1 | -1) => {
-    const photos =
-      post.author.id === post.wall.id
-        ? post.media.filter((media) => !media.video).length * by
-        : 0;
-    profile.update((p) => ({
-      ...p,
-      counts: {
-        ...p.counts,
-        posts: p.counts.posts + by,
-        photos: p.counts.photos + photos,
-      },
-    }));
-    if (photos !== 0) setPhotosVersion((v) => v + 1);
+    profile.update((p) => withPost(p, post, by));
+    if (ownPhotosIn(post) > 0) setPhotosVersion((v) => v + 1);
   };
 
   const { loaded } = profile;
@@ -121,34 +107,8 @@ function Profile({ onOpened }: { onOpened: () => void }) {
       src: avatar?.smallUrl,
     },
   };
-  // The music and quote blocks, in the page's order, when turned on and filled in:
-  // those listed before the wall go above it, the rest below.
-  const { sections } = view.appearance.layout;
-  const wallAt = sections.includes("wall")
-    ? sections.indexOf("wall")
-    : sections.length;
-  const blocksOf = (part: typeof sections) =>
-    part.flatMap((section) => {
-      const text =
-        section === "music"
-          ? view.music
-          : section === "quote"
-            ? view.quote
-            : null;
-      return text ? [{ section, text }] : [];
-    });
-  const blocksAbove = blocksOf(sections.slice(0, wallAt));
-  const blocksBelow = blocksOf(sections.slice(wallAt));
-  const birthday = view.birthDate
-    ? new Date(`${view.birthDate}T00:00:00Z`).toLocaleDateString(
-        i18n.resolvedLanguage,
-        {
-          day: "numeric",
-          month: "long",
-          timeZone: "UTC",
-        },
-      )
-    : undefined;
+  const blocks = blocksOf(view);
+  const birthday = birthdayOf(view, i18n.resolvedLanguage ?? "en");
 
   return (
     <main className={page.stack}>
@@ -216,20 +176,7 @@ function Profile({ onOpened }: { onOpened: () => void }) {
                 handle={view.handle}
                 name={name}
                 friendship={view.friendship}
-                onChange={(friendship) =>
-                  profile.update((p) => ({
-                    ...p,
-                    friendship,
-                    counts: {
-                      ...p.counts,
-                      friends: friendsCountAfter(
-                        p.counts.friends,
-                        p.friendship,
-                        friendship,
-                      ),
-                    },
-                  }))
-                }
+                onChange={(friendship) => profile.update((p) => withFriendship(p, friendship))}
               />
             </div>
           )}
@@ -300,7 +247,7 @@ function Profile({ onOpened }: { onOpened: () => void }) {
         )}
       </Card>
 
-      <ProfileBlocks blocks={blocksAbove} />
+      <ProfileBlocks blocks={blocks.above} />
 
       {view.counts.photos > 0 && (
         <ProfilePhotos
@@ -364,7 +311,7 @@ function Profile({ onOpened }: { onOpened: () => void }) {
         onDeleted={(post) => recount(post, -1)}
       />
 
-      <ProfileBlocks blocks={blocksBelow} />
+      <ProfileBlocks blocks={blocks.below} />
     </main>
   );
 }
@@ -512,32 +459,7 @@ function ProfilePhotos({
     void refresh();
   }, [version, refresh]);
   const { loaded } = list;
-  const tiles =
-    loaded.status === "ready"
-      ? [
-          // An empty album has nothing to show here; the photos page lists it.
-          ...loaded.data.items
-            .filter((album) => album.photoCount > 0)
-            .map((album) => ({
-            key: album.id,
-            to: albumPath(album.id),
-            title: album.title,
-            count: album.photoCount,
-            previews: album.previews,
-            })),
-          ...(loaded.data.fromPosts.photoCount > 0
-            ? [
-                {
-                  key: "posts",
-                  to: `${to}/posts`,
-                  title: t("albums.fromPosts.title"),
-                  count: loaded.data.fromPosts.photoCount,
-                  previews: loaded.data.fromPosts.previews,
-                },
-              ]
-            : []),
-        ].slice(0, PROFILE_ALBUMS)
-      : null;
+  const tiles = loaded.status === "ready" ? albumTiles(loaded.data, to) : null;
   return (
     <Card aria-labelledby="profile-photos">
       <div className={styles.photosHead}>
@@ -562,7 +484,7 @@ function ProfilePhotos({
                 <AlbumCard
                   key={tile.key}
                   to={tile.to}
-                  title={tile.title}
+                  title={tile.title ?? t("albums.fromPosts.title")}
                   detail={t("albums.photos", { count: tile.count })}
                   previews={tile.previews}
                 />
@@ -576,14 +498,11 @@ function ProfilePhotos({
   );
 }
 
-/** Albums on the profile: one row. */
-const PROFILE_ALBUMS = 3;
-
 /** The music and quote blocks, in the given order, in one card; nothing when there are none. */
 function ProfileBlocks({
   blocks,
 }: {
-  blocks: { section: ProfileSection; text: string }[];
+  blocks: ProfileBlock[];
 }) {
   const { t } = useTranslation();
   if (blocks.length === 0) return null;
