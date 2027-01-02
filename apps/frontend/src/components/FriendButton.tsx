@@ -1,5 +1,4 @@
-import { errorText } from '@pletyvo/api-client/api'
-import { acceptFriend, askFriend, dropFriendRequest, refreshFriendSummary, unfriend } from '@pletyvo/core/friends'
+import { useFriendship } from '@pletyvo/core/useFriendship'
 import type { Friendship } from '@pletyvo/types'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -27,35 +26,8 @@ type Props = {
  */
 export function FriendButton({ handle, name, friendship, banned = false, onChange }: Props) {
   const { t } = useTranslation()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const { busy, error, ask, accept, drop, end } = useFriendship(handle, friendship, onChange)
   const [confirming, setConfirming] = useState(false)
-
-  async function run(step: () => Promise<Friendship>) {
-    setBusy(true)
-    setError('')
-    try {
-      onChange(await step())
-      void refreshFriendSummary()
-    } catch (failure) {
-      setError(errorText(failure))
-    } finally {
-      setBusy(false)
-    }
-  }
-  const ask = () => run(async () => (await askFriend(handle)).friendship)
-  const accept = () => run(async () => (await acceptFriend(handle)).friendship)
-  const drop = () =>
-    run(async () => {
-      await dropFriendRequest(handle, friendship === 'incoming' ? 'incoming' : 'outgoing')
-      return 'none'
-    })
-  const end = () =>
-    run(async () => {
-      setConfirming(false)
-      await unfriend(handle)
-      return 'none'
-    })
 
   return (
     <div className={styles.root}>
@@ -122,7 +94,10 @@ export function FriendButton({ handle, name, friendship, banned = false, onChang
         open={confirming}
         title={t('friends.removeTitle', { name })}
         confirmLabel={t('friends.removeConfirm')}
-        onConfirm={() => void end()}
+        onConfirm={() => {
+          setConfirming(false)
+          void end()
+        }}
         onCancel={() => setConfirming(false)}
       >
         <p>{t('friends.removeBody')}</p>
