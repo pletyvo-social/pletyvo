@@ -6,5 +6,5 @@ export const unstable_settings = {
   friends: { anchor: 'friends' },
   groups: { anchor: 'groups' },
   messages: { anchor: 'messages/index' },
-  me: { anchor: 'me' },
+  me: { anchor: 'me/index' },
 }

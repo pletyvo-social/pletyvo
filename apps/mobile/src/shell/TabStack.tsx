@@ -28,7 +28,7 @@ export function TabStack() {
         <Stack.Screen name="friends" options={barOfTab(t('friends.title'))} />
         <Stack.Screen name="groups" options={barOfTab(t('groupList.title'))} />
         <Stack.Screen name="messages/index" options={barOfTab(t('nav.messages'))} />
-        <Stack.Screen name="me" options={barOfTab(t('nav.myPage'))} />
+        <Stack.Screen name="me/index" options={barOfTab(t('nav.myPage'))} />
         <Stack.Screen name="me/edit" options={{ title: t('profileEdit.title') }} />
         <Stack.Screen name="me/stickers/index" options={{ title: t('stickers.mine') }} />
         <Stack.Screen name="me/stickers/new" options={{ title: t('stickers.new') }} />

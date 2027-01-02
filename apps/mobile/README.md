@@ -25,7 +25,7 @@ These builds may talk to a server on this computer over `http`, because the scri
 
 ## Structure
 
-- `src/app/`: the routes of Expo Router and nothing else. Each file shows one screen, under the web app's path. The folder with five names in its own (`(feed,friends,groups,messages,me)`) is there once for each tab: every tab is a stack that any page can open in.
+- `src/app/`: the routes of Expo Router and nothing else. Each file shows one screen, under the web app's path. The folder with five names in its own (`(feed,friends,groups,messages,me)`) is there once for each tab: every tab is a stack that any page can open in. A page whose name another one begins with is the `index` of a folder (`me/index`, for `messages` stands beside it): the router would open pages in a wrong tab otherwise, and `src/shell/pages.test.tsx` checks that none does.
 - `src/shell/`: what stands around the pages: who is signed in, the tabs, the bars, the account menu. Links to a page go through `open()`.
 - `src/screens/`: the pages themselves, with their tests.
 - `src/device/`: what the phone does for the shared packages: storage, secrets, files, encryption. What is kept where, and what never is: [record 5](../../docs/adr/0005-what-the-phone-keeps.md).

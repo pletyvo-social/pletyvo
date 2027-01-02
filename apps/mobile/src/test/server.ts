@@ -13,7 +13,7 @@ export type Asked = { method: string; path: string; token: string | null; app: s
 type Answer = object | null | ((asked: Asked) => unknown)
 export type Answers = Record<`${'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'} /${string}`, Answer>
 
-type Served = { host: string; asked: Asked[]; answers: Answers; streams: Set<(text: string) => void> }
+type Served = { host: string; asked: Asked[]; answers: Answers; rest?: () => unknown; streams: Set<(text: string) => void> }
 
 const servers = new Map<string, Served>()
 const surprises: string[] = []
@@ -113,9 +113,16 @@ const usual = (host: string, username: string): Answers => ({
   'POST /media': () => ({ id: `media ${++count}` }),
 })
 
+type Options = {
+  host?: string
+  username?: string
+  /** Answers any request that there is no other answer for; without it, such a one fails the test. */
+  rest?: () => unknown
+}
+
 /** A Pletyvo server at `https://{host}`, whose account is `username`'s. `answers` go before the usual ones, and can change later. */
-export function serve(answers: Answers = {}, { host = 'pletyvo.net.ua', username = 'olena' } = {}) {
-  const served: Served = { host, asked: [], answers: { ...usual(host, username), ...answers }, streams: new Set() }
+export function serve(answers: Answers = {}, { host = 'pletyvo.net.ua', username = 'olena', rest }: Options = {}) {
+  const served: Served = { host, asked: [], answers: { ...usual(host, username), ...answers }, rest, streams: new Set() }
   servers.set(`https://${host}`, served)
   return {
     ...served,
@@ -174,13 +181,13 @@ async function answer(input: RequestInfo | URL, init: RequestInit = {}) {
   await Promise.resolve()
   if (asked.path === '/notifications/stream') return streamOf(served!, init.signal)
 
-  const { answers } = served!
+  const { answers, rest } = served!
   const key = [asked.path, asked.path.split('?')[0]].map((path) => `${asked.method} ${path}` as keyof Answers).find((name) => name in answers)
-  if (!key) {
+  if (!key && !rest) {
     surprises.push(`${asked.method} ${url.href}`)
     return response(404, { statusCode: 404, errorCode: 'NOT_FOUND', message: 'Nothing here answers.' })
   }
-  const found = answers[key]
+  const found = key ? answers[key] : rest
   try {
     const value: unknown = await (typeof found === 'function' ? found(asked) : found)
     return value == null ? response(204, null) : response('signupId' in Object(value) ? 202 : 200, value)
