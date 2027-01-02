@@ -1,8 +1,17 @@
-import { type RefObject, useEffect, useRef } from 'react'
+import { type RefObject, use, useEffect, useRef } from 'react'
 import { AppState, Platform, type TextInputInstance } from 'react-native'
 import { KeyboardController } from 'react-native-keyboard-controller'
 import { onceDrawn } from './onceDrawn'
 import { leadReader, readerLooks } from './reader'
+import { InSheet } from './Text'
+
+/**
+ * How long an Android's sheet takes to slide into its place, in ms. It is a
+ * window of its own, and no keyboard opens for a field in it before the
+ * system has brought it to the front: some 50 ms after it is first drawn,
+ * which nothing tells the app.
+ */
+const SLIDES_IN = 300
 
 /**
  * Puts the cursor into a field that has just come, if it was wanted then: in
@@ -12,20 +21,30 @@ import { leadReader, readerLooks } from './reader'
  */
 export function useCursorAtStart(field: RefObject<TextInputInstance | null>, wanted: boolean) {
   const begins = useRef(wanted)
+  const inSheet = use(InSheet)
   useEffect(() => {
     if (!begins.current) return
     let stop = () => {}
-    const cancel = onceDrawn(() => {
+    const put = () => {
       field.current?.focus()
       // A screen reader goes along with the cursor, unless it looks for its own place just then.
-      if (readerLooks()) leadReader(() => field.current)
-      if (Platform.OS === 'android') stop = keyboardOnceInFront()
+      if (readerLooks()) leadReader(() => field.current, '', inSheet)
+    }
+    const cancel = onceDrawn(() => {
+      if (Platform.OS !== 'android') return put()
+      if (inSheet) {
+        const timer = setTimeout(put, SLIDES_IN)
+        stop = () => clearTimeout(timer)
+        return
+      }
+      put()
+      stop = keyboardOnceInFront()
     })
     return () => {
       cancel()
       stop()
     }
-  }, [field])
+  }, [field, inSheet])
 }
 
 /**

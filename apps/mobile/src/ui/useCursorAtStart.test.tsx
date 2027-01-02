@@ -4,6 +4,7 @@ import { KeyboardController } from 'react-native-keyboard-controller'
 import { phone } from '../test/phone'
 import { cursorsPut, PATIENTLY, readerLed, show } from '../test/show'
 import { watchReader } from './reader'
+import { InSheet } from './Text'
 import { TextField } from './TextField'
 import { WriteField } from './WriteField'
 
@@ -83,6 +84,45 @@ describe('the keyboard of an Android', () => {
   })
 })
 
+describe('a field in a sheet', () => {
+  const inSheet = <InSheet value={true}>{written(true)}</InSheet>
+  const frames = async () => {
+    await act(async () => jest.advanceTimersToNextTimer())
+    await act(async () => jest.advanceTimersToNextTimer())
+  }
+
+  test('gets the cursor on an Android once the sheet is in its place: before that no keyboard opens for it', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android')
+    jest.useFakeTimers()
+    await show(inSheet)
+    await frames()
+    await act(async () => jest.advanceTimersByTime(200))
+    expect(TextInput.prototype.focus).not.toHaveBeenCalled()
+    await act(async () => jest.advanceTimersByTime(100))
+    expect(TextInput.prototype.focus).toHaveBeenCalledTimes(1)
+    // What the page under it had the cursor in is no business of the sheet.
+    await phone.covers(false)
+    expect(keyboardAsked).not.toHaveBeenCalled()
+  })
+
+  test('gets none once it has gone again', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android')
+    jest.useFakeTimers()
+    await show(inSheet)
+    await frames()
+    await screen.unmount()
+    await act(async () => jest.advanceTimersByTime(1000))
+    expect(TextInput.prototype.focus).not.toHaveBeenCalled()
+  })
+
+  test('gets it at once on an iPhone', async () => {
+    jest.useFakeTimers()
+    await show(inSheet)
+    await frames()
+    expect(TextInput.prototype.focus).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('a screen reader', () => {
   let stop = () => {}
   beforeEach(() => {
@@ -96,6 +136,12 @@ describe('a screen reader', () => {
     expect(await cursorsPut()).toEqual(['Words'])
     await cursorsPut()
     expect(readerLed()).toEqual([])
+  })
+
+  test('is led to the one in a sheet while that is open', async () => {
+    await phone.covers(true)
+    await show(<InSheet value={true}>{written(true)}</InSheet>)
+    await waitFor(() => expect(readerLed()).toEqual(['Words']), PATIENTLY)
   })
 
   test('is led to it once a sheet has gone: by itself it goes back to where it was', async () => {
