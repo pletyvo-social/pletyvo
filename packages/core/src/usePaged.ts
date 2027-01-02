@@ -11,6 +11,8 @@ export type Paged<T> = Pick<ListCopy<T>, 'items' | 'more' | 'moreError'> & {
   /** The list of an earlier path, shown while this one loads. */
   stale: boolean
   retry: () => void
+  /** Reads it again from its first page, for someone who asks for that: it rejects when nothing answers. Until then the list stays. */
+  refreshOrThrow: () => Promise<void>
   loadMore: () => void
   /** Changes one loaded item in place (a friend request sent from the list). */
   update: (match: (item: T) => boolean, change: (item: T) => T) => void
@@ -27,7 +29,7 @@ export type Paged<T> = Pick<ListCopy<T>, 'items' | 'more' | 'moreError'> & {
  * showing twice. With `path` null, nothing is read.
  */
 export function usePaged<T>(path: string | null, limit: number, idOf: (item: T) => string): Paged<T> {
-  const { loaded, now, restart, loadMore, edit } = useListAt<T>(path === null ? null : pageOf(path, limit), idOf)
+  const { loaded, now, restart, refreshOrThrow, loadMore, edit } = useListAt<T>(path === null ? null : pageOf(path, limit), idOf)
 
   // While another query loads, the last list stays (marked stale), so the page doesn't jump.
   const [last, setLast] = useState<ListCopy<T> | null>(null)
@@ -49,6 +51,7 @@ export function usePaged<T>(path: string | null, limit: number, idOf: (item: T) 
     moreError: list?.moreError,
     stale: list !== null && loaded.status !== 'ready',
     retry: startOver,
+    refreshOrThrow,
     loadMore,
     update: (match, change) => edit((items) => items.map((item) => (match(item) ? change(item) : item))),
     remove: (match) => {

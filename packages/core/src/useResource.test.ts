@@ -200,4 +200,14 @@ describe('useResource', () => {
     })
     expect(server.asked).toEqual(['GET /a'])
   })
+
+  it('says why when someone asks to read it again and nothing answers; the copy stays', async () => {
+    open('/a')
+    await server.answer('/a', { name: 'a' })
+    let outcome: unknown
+    act(() => void resource.refreshOrThrow().catch((error: unknown) => (outcome = error)))
+    await server.fail('/a', offline)
+    expect(outcome).toBe(offline)
+    expect(resource.loaded).toEqual(ready('a'))
+  })
 })

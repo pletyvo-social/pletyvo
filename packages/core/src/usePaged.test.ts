@@ -183,4 +183,30 @@ describe('usePaged', () => {
     expect(list).toMatchObject({ status: 'ready', stale: false, more: 'done' })
     expect(server.asked).toEqual(['GET /a?limit=2', 'GET /a?limit=2'])
   })
+
+  describe('refreshOrThrow()', () => {
+    it('puts the first page as it is now in place of what was read', async () => {
+      show('/a')
+      await server.answer('/a?limit=2', page(['1', '2'], 'c2'))
+      act(() => list.loadMore())
+      await server.answer('/a?limit=2&cursor=c2', page(['3']))
+      act(() => void list.refreshOrThrow())
+      expect(shown()).toEqual(['1', '2', '3'])
+      await server.answer('/a?limit=2', page(['0', '1'], 'c1'))
+      expect(shown()).toEqual(['0', '1'])
+      act(() => list.loadMore())
+      expect(server.asked.at(-1)).toBe('GET /a?limit=2&cursor=c1')
+    })
+
+    it('says why when nothing answers, and the list stays', async () => {
+      show('/a')
+      await server.answer('/a?limit=2', page(['1', '2'], 'c2'))
+      let outcome: unknown
+      act(() => void list.refreshOrThrow().catch((error: unknown) => (outcome = error)))
+      const lost = new Error('lost')
+      await server.fail('/a?limit=2', lost)
+      expect(outcome).toBe(lost)
+      expect(shown()).toEqual(['1', '2'])
+    })
+  })
 })

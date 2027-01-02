@@ -25,6 +25,8 @@ export type List<T> = {
   restart: () => void
   /** Reads what is shown again and puts it in its place. Until then, and if that fails, the list stays. */
   refresh: () => Promise<void>
+  /** As `Read.refreshOrThrow()`: `refresh()` for someone who asks for it. */
+  refreshOrThrow: () => Promise<void>
   /** Reads the next page, once however often it's called, and adds it, if the list still ends where that page starts. */
   loadMore: () => void
   /** As `Read.saved()`: reads the list again if a read may have missed a change that began at `began`. */
@@ -92,6 +94,7 @@ export function useList<T>(key: readonly string[] | null, { first, next, idOf }:
     now: read.now,
     restart: read.restart,
     refresh: read.refresh,
+    refreshOrThrow: read.refreshOrThrow,
     saved: read.saved,
     merge,
     loadMore: () => {
