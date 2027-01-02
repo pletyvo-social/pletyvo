@@ -99,6 +99,8 @@ function Tabs() {
         selected: { ...name, color: colors.link },
       }}
       backgroundColor={colors.surface}
+      // Before iOS 26 the bar is see-through where the system takes the page to end above it, and it gets that wrong once the app has scrolled.
+      disableTransparentOnScrollEdge
       badgeBackgroundColor={colors.link}
       badgeTextColor={colors.surface}
       indicatorColor={colors.active}

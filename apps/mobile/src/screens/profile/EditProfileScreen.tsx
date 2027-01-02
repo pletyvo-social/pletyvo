@@ -16,9 +16,10 @@ import {
 import { EARLIEST_BIRTH_DATE, latestBirthDate, type ProfileErrors, useProfileForm } from '@pletyvo/core/useProfileForm'
 import { avatarColorOf } from '@pletyvo/core/views'
 import type { Accent } from '@pletyvo/types'
-import { type ReactNode, useRef, useState } from 'react'
+import { useLocalSearchParams } from 'expo-router'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pressable, type PressableInstance, type TextInputInstance, type TextInstance, View } from 'react-native'
+import { Pressable, type PressableInstance, type TextInputInstance, type TextInstance, View, type ViewInstance } from 'react-native'
 import { phoneFiles } from '../../device/draftFiles'
 import { FormPage } from '../../shell/FormPage'
 import { radius, space } from '../../theme/sizes'
@@ -32,6 +33,8 @@ import { Chip, Chips } from '../../ui/Chip'
 import { Choice, Select } from '../../ui/Choice'
 import { LeftToSay } from '../../ui/Counted'
 import { DateField } from '../../ui/DateField'
+import { onceDrawn } from '../../ui/onceDrawn'
+import { useReveal } from '../../ui/PageScroll'
 import { spoken } from '../../ui/spoken'
 import { LiveText, Text } from '../../ui/Text'
 import { TextField } from '../../ui/TextField'
@@ -128,7 +131,7 @@ export function EditProfileScreen() {
         </Group>
       </Card>
 
-      <Card style={styles.card}>
+      <AboutCard>
         <CardTitle>{t('profileEdit.about')}</CardTitle>
         <TextField
           ref={name}
@@ -204,7 +207,7 @@ export function EditProfileScreen() {
           onChange={(audience) => set('birthDateVisibility', audience)}
           options={BIRTH_DATE_VISIBILITIES.map((value) => ({ value, label: t(`profileEdit.audience.${value}`) }))}
         />
-      </Card>
+      </AboutCard>
 
       <Card style={styles.card}>
         <CardTitle ref={linksTitle} count={`${draft.links.length}/${LIMITS.links}`}>
@@ -306,6 +309,27 @@ function firstWrong(errors: ProfileErrors, name: TextInputInstance | null, links
   if (errors.displayName) return name
   const [first] = Object.entries(errors.links ?? {})
   return first && links.get(`${first[0]} ${first[1].label ? 'label' : 'url'}`)
+}
+
+/** What one says of oneself. "Edit" on one's page opens the form here, past a screen and a half of how the page looks. */
+function AboutCard({ children }: { children: ReactNode }) {
+  const styles = useStyles()
+  const reveal = useReveal()
+  const card = useRef<ViewInstance>(null)
+  const wanted = useLocalSearchParams()['#'] === 'about'
+  const shown = useRef(false)
+  useEffect(() => {
+    if (!wanted || shown.current) return
+    return onceDrawn(() => {
+      shown.current = true
+      reveal(card.current, 'nearest', false)
+    })
+  }, [wanted, reveal])
+  return (
+    <Card ref={card} collapsable={false} style={styles.card}>
+      {children}
+    </Card>
+  )
 }
 
 /** A few parts of the form that belong together, under a heading of their own. */

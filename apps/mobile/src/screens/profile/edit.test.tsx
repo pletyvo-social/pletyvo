@@ -8,7 +8,7 @@ import { go, goBack, header, openApp, page, press, scrollPage, signedInBefore, t
 import { type OnPhone, phone } from '../../test/phone'
 import { pictureOf } from '../../test/posts'
 import { type Answers, later, none, offline, profileOf, refuse, serve } from '../../test/server'
-import { cursorsPut, PATIENTLY, readerAt, scrolledTo } from '../../test/show'
+import { cursorsPut, nextFrame, PATIENTLY, readerAt, scrolledTo } from '../../test/show'
 
 const HOST = 'pletyvo.net.ua'
 const SETTINGS = { profileVisibility: 'everyone', wallPolicy: 'signed_in', colorScheme: 'zatyshok', locale: 'en' }
@@ -54,6 +54,26 @@ const pick = async (what: string, ...files: OnPhone[]) => {
 /** The form that a picture went up in. */
 const uploaded = (server: ReturnType<typeof serve>) => server.sent('POST /media') as unknown as FormData
 const photo = { name: 'me.jpg', type: 'image/jpeg', size: 1000, width: 800, height: 800 }
+
+test('opens at what one says of oneself when one comes for that, and else at its beginning', async () => {
+  await openForm()
+  await nextFrame()
+  await nextFrame()
+  scrolledTo()
+  await goBack()
+  await go('/me/edit#appearance')
+  await nextFrame()
+  await nextFrame()
+  expect(scrolledTo()).toEqual([])
+  await goBack()
+  await go('/me/edit#about')
+  await waitFor(() => expect(scrolledTo()).toHaveLength(1))
+  // Once: then the page is where one moves it.
+  await act(async () => phone.keyboard(300))
+  await nextFrame()
+  await nextFrame()
+  expect(scrolledTo()).toEqual([])
+})
 
 test('holds what the profile says', async () => {
   await openForm()

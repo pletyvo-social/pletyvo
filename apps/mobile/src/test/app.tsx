@@ -151,6 +151,11 @@ export function tabBar() {
     badge: (name: string) => named(name).badgeValue as string | undefined,
     /** Whether an iPhone adds room for the bar to the pages. */
     makesRoom: () => tabs.some(({ props }) => props.overrideScrollViewContentInsetAdjustmentBehavior !== false),
+    /** Its colour on an iPhone before iOS 26: where a page goes on behind it, and where the page seems to end above it. */
+    grounds: () => {
+      const { standardAppearance, scrollEdgeAppearance } = tabs[0]!.props
+      return [standardAppearance, scrollEdgeAppearance].map((look) => look?.tabBarBackgroundColor as unknown)
+    },
     /** Of the names under the icons on an iPhone. */
     textSize: () => tabs[0]?.props.standardAppearance.stacked.normal.tabBarItemTitleFontSize as number,
     press: (name: string) =>

@@ -383,7 +383,7 @@ describe('one’s own page', () => {
     expect(page().queryByRole('button', { name: 'Write' })).toBeNull()
     for (const [name, path] of [
       ['Customize', '/me/edit#appearance'],
-      ['Edit', '/me/edit'],
+      ['Edit', '/me/edit#about'],
       ['0 sticker packs', '/me/stickers'],
       ['2 photos', '/me/photos'],
     ]) {

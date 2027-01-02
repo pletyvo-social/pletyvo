@@ -78,6 +78,13 @@ describe('the tabs', () => {
   })
 })
 
+test('the tabs have a ground of their own, also where an iPhone takes the page to end above them', async () => {
+  await signedIn()
+  const [ground, atTheEnd] = tabBar()!.grounds()
+  expect(ground).toBeTruthy()
+  expect(atTheEnd).toEqual(ground)
+})
+
 describe('the names of the tabs', () => {
   it('are smaller where an older iOS has too little room for the longest', async () => {
     const version = jest.spyOn(Platform, 'Version', 'get')

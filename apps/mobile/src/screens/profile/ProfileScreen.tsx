@@ -184,7 +184,7 @@ function OwnButtons() {
       <Button variant="secondary" accessibilityRole="link" onPress={() => open('/me/edit#appearance')} style={styles.button}>
         {t('profile.customize')}
       </Button>
-      <Button accessibilityRole="link" onPress={() => open('/me/edit')} style={styles.button}>
+      <Button accessibilityRole="link" onPress={() => open('/me/edit#about')} style={styles.button}>
         {t('profile.edit')}
       </Button>
     </View>
