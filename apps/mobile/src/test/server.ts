@@ -103,6 +103,7 @@ const usual = (host: string, username: string): Answers => ({
   'GET /notifications/unread-count': { count: 0 },
   'GET /conversations/unread-count': { messages: 0, requests: 0, groups: 0, invitations: 0 } satisfies UnreadMessages,
   'GET /feed': none,
+  'GET /walls/me/posts': none,
   'GET /groups/mine': none,
   'GET /profiles/me/federation': { remoteServerCount: 0 },
   'GET /pending-posts': { items: [] },

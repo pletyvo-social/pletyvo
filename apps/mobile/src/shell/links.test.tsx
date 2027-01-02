@@ -1,7 +1,7 @@
 import { act } from '@testing-library/react-native'
 import { goBack, openApp, signedInBefore } from '../test/app'
 import { phone } from '../test/phone'
-import { pageOf, postOf } from '../test/posts'
+import { marko, pageOf, personPage, postOf, taras } from '../test/posts'
 import { serve } from '../test/server'
 import { openLink } from './open'
 
@@ -16,7 +16,7 @@ test.each([
   ['/u/@marko@example.org', '/u/@marko@example.org'],
 ])('%s of the own server opens in the app', async (path, page) => {
   signedInBefore()
-  serve(pageOf(postOf()))
+  serve({ ...pageOf(postOf()), ...personPage(taras), ...personPage(marko) })
   const app = await openApp()
   await follow(`https://pletyvo.net.ua${path}`)
   expect(decodeURIComponent(app.path())).toBe(page)

@@ -93,7 +93,7 @@ export function AuthorChip({ actor }: { actor: ActorSummary }) {
 }
 
 /** The mark by a name that the administrators of its server vouch for. It says so when touched. */
-export function VerifiedMark({ actor, size = 15 }: { actor: ActorSummary; size?: number }) {
+export function VerifiedMark({ actor, size = 15 }: { actor: Pick<ActorSummary, 'verified' | 'handle'>; size?: number }) {
   const { t } = useTranslation()
   const { colors } = useTheme().theme
   const side = Math.round(size * useGrowth())

@@ -82,7 +82,8 @@
     "link": {
       "copy": "Copy address",
       "copied": "Address copied.",
-      "copyFailed": "Couldn't copy the address."
+      "copyFailed": "Couldn't copy the address.",
+      "show": "show where it leads"
     },
     "unsent": {
       "title": "Sign out?",

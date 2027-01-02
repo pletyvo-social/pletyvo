@@ -37,3 +37,6 @@ export const inHeading = { title: 2.2, heading: 2.6, big: 2.2 } as const
  * below them. Only iPhones have such sizes, the two largest.
  */
 export const useStacked = () => useWindowDimensions().fontScale > 2.5
+
+/** How many parts with words stand side by side: fewer when the words are larger, so that none breaks in the middle. */
+export const useColumns = (usual: number) => Math.max(Math.round(usual / useWindowDimensions().fontScale), 1)

@@ -31,17 +31,19 @@ type Props = {
   /** The rest of the page: it scrolls with the posts. */
   above?: ReactElement
   below?: ReactElement
+  /** Reads that again too, as `Screen` has it. */
+  refresh?: () => Promise<unknown>
 }
 
 /** A page of posts, newest first: pulled down for what is new, with a button at its end for older ones. */
-export function PostList({ of: stream, empty, only, wallHandle, showHandle, above, below }: Props) {
+export function PostList({ of: stream, empty, only, wallHandle, showHandle, above, below, refresh }: Props) {
   const { t } = useTranslation()
   const styles = useStyles()
   const sides = useSides()
   const shelf = useShelf()
   const { threads, ...comments } = useThreads()
   const { circle, notice } = usePull(async () => {
-    await stream.refreshOrThrow()
+    await Promise.all([stream.refreshOrThrow(), refresh?.()])
     await comments.refreshOrThrow()
   })
   useDeleted(stream.remove)

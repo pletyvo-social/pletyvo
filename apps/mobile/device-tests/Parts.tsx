@@ -236,7 +236,7 @@ function Pictures() {
         <Avatar initial="О" color="badge" />
         <Avatar initial="Г" color="neutral" shape="square" />
         <Avatar initial="П" color="active" dashed />
-        <Avatar initial="Р" color="header-control" size={64} ring />
+        <Avatar initial="Р" color="header-control" size={64} ring={4} />
         <Avatar initial="З" color="badge" banned size={64} />
         <Badge count={7} label="7 нових" />
         <Badge count={120} label="120 нових" />

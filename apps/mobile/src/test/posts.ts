@@ -1,5 +1,5 @@
-import type { ActorSummary, Comment, GroupSummary, Image, PendingPost, Post, SharedPost } from '@pletyvo/types'
-import type { Answers } from './server'
+import type { ActorSummary, Comment, GroupSummary, Image, PendingPost, Post, ProfileView, SharedPost } from '@pletyvo/types'
+import { type Answers, none, profileOf } from './server'
 
 /* People and posts of the server that server.ts plays: it is `olena`'s, on `pletyvo.net.ua`. */
 
@@ -89,6 +89,16 @@ export const pageOf = (post: Post, ...comments: Comment[]): Answers => ({
   [`GET /posts/${post.id}`]: post,
   [`GET /posts/${post.id}/comments`]: { items: comments.toReversed(), nextCursor: null },
 })
+
+/** What the page of someone else asks for: who they are, and an empty wall. Someone of another server goes by their address. */
+export const personPage = ({ username, handle, displayName }: ActorSummary, more: Partial<ProfileView> = {}): Answers => {
+  const [, name, host] = (handle ?? '').split('@')
+  const at = encodeURIComponent(host === HOST ? (username ?? name) : (handle ?? ''))
+  return {
+    [`GET /profiles/${at}`]: profileOf(name, host, { displayName, isOwner: false, friendship: 'none', ...more }),
+    [`GET /walls/${at}/posts`]: none,
+  }
+}
 
 export const pictureOf = (id: string, more: Partial<Image> = {}): Image => ({
   id,

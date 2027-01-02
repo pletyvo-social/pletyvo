@@ -29,7 +29,18 @@ export function TabStack() {
         <Stack.Screen name="groups" options={barOfTab(t('groupList.title'))} />
         <Stack.Screen name="messages/index" options={barOfTab(t('nav.messages'))} />
         <Stack.Screen name="me" options={barOfTab(t('nav.myPage'))} />
+        <Stack.Screen name="me/edit" options={{ title: t('profileEdit.title') }} />
         <Stack.Screen name="me/stickers/index" options={{ title: t('stickers.mine') }} />
+        <Stack.Screen name="me/stickers/new" options={{ title: t('stickers.new') }} />
+        <Stack.Screen name="stickers/[id]/edit" options={{ title: t('stickers.edit') }} />
+        <Stack.Screen name="u/[username]/stickers" options={{ title: t('stickers.title') }} />
+        <Stack.Screen name="g/[slug]/stickers" options={{ title: t('stickers.group') }} />
+        {['me/photos/index', 'u/[username]/photos/index'].map((name) => (
+          <Stack.Screen key={name} name={name} options={{ title: t('albums.title') }} />
+        ))}
+        {['me/photos/posts', 'u/[username]/photos/posts'].map((name) => (
+          <Stack.Screen key={name} name={name} options={{ title: t('albums.fromPosts.title') }} />
+        ))}
         <Stack.Screen name="p/[id]" options={{ title: t('postPage.title') }} />
         {['u/[username]', 'g/[slug]', 'persona/[name]', 'albums/[id]'].map((name) => (
           <Stack.Screen key={name} name={name} options={{ title: '' }} />

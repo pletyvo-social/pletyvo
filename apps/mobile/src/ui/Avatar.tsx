@@ -12,7 +12,8 @@ type Props = {
   /** In points. */
   size?: number
   shape?: 'round' | 'square'
-  ring?: boolean
+  /** Of the surface it stands on, where it lies over something else: how wide, in points. */
+  ring?: number
   /** A persona's: a dashed ring, so nobody takes it for a person's own avatar. */
   dashed?: boolean
   /** Banned on this server: the banned picture, whatever the picture or letter. */
@@ -20,7 +21,7 @@ type Props = {
 }
 
 /** A picture, or a letter on a colour of the scheme. Decoration: the name stands beside it. */
-export function Avatar({ initial, color, src, size = 44, shape = 'round', ring = false, dashed = false, banned = false }: Props) {
+export function Avatar({ initial, color, src, size = 44, shape = 'round', ring = 0, dashed = false, banned = false }: Props) {
   const { colors } = useTheme().theme
   const corner = shape === 'square' ? size * 0.22 : size / 2
   return (
@@ -38,7 +39,7 @@ export function Avatar({ initial, color, src, size = 44, shape = 'round', ring =
           borderCurve: 'continuous',
           backgroundColor: colors[banned ? 'neutral' : color],
         },
-        ring && { borderWidth: 4, borderColor: colors.surface },
+        ring > 0 && { borderWidth: ring, borderColor: colors.surface },
         dashed && { outlineWidth: 2, outlineStyle: 'dashed', outlineColor: colors.link, outlineOffset: 2 },
       ]}
     >

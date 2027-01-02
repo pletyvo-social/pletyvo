@@ -1,5 +1,7 @@
-import { Soon } from '../../../../screens/Soon'
+import { useLocalSearchParams } from 'expo-router'
+import { ProfileScreen } from '../../../../screens/profile/ProfileScreen'
 
 export default function Page() {
-  return <Soon page="person" />
+  const { username } = useLocalSearchParams<{ username: string }>()
+  return <ProfileScreen key={username} username={username} />
 }

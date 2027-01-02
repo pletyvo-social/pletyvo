@@ -4,7 +4,7 @@ import { act, fireEvent, waitFor, within } from '@testing-library/react-native'
 import { StyleSheet } from 'react-native'
 import { openApp, page, press, pull, signedInBefore } from '../../test/app'
 import { phone } from '../../test/phone'
-import { choir, marko, mavka, olena, pageOf, pictureOf, postOf, sharedOf, taras } from '../../test/posts'
+import { choir, marko, mavka, olena, pageOf, personPage, pictureOf, postOf, sharedOf, taras } from '../../test/posts'
 import { type Answers, later, offline, refuse, serve } from '../../test/server'
 import { cursorsPut, readerAt } from '../../test/show'
 
@@ -21,7 +21,7 @@ const named = (name: string) => page().queryByRole(/^(button|link)$/, { name })
 
 describe('its head', () => {
   test('says who wrote it, their address and when, and leads to their page', async () => {
-    const { app } = await feedWith(postOf())
+    const { app } = await feedWith(postOf(), personPage(taras))
     expect(page().getByText('@taras@pletyvo.net.ua · 1 hour ago')).toBeOnTheScreen()
     await press('Taras')
     expect(app.path()).toBe('/u/taras')
@@ -34,7 +34,7 @@ describe('its head', () => {
   })
 
   test('leads to a person of another server in the app', async () => {
-    const { app } = await feedWith(postOf({ author: marko }))
+    const { app } = await feedWith(postOf({ author: marko }), personPage(marko))
     await press('Marko')
     expect(app.path()).toContain('/u/@marko@example.org')
   })
