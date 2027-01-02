@@ -148,6 +148,23 @@ describe('an Android', () => {
     expect(readerLed()).toEqual(['Field'])
   })
 
+  test('has a question follow a menu without a word: the page is free only once that has gone too', async () => {
+    await phone.covers(true)
+    pageCovered(true)
+    // The menu has closed, and the question has come to the front in its place.
+    pageCovered(false)
+    await after(5_000)
+    expect(readerLooks()).toBe(true)
+    leadReader(() => part('Next photo'))
+    await after(200)
+    expect(readerLed()).toEqual([])
+    await phone.covers(false)
+    await after(1_250)
+    expect(readerLed()).toEqual([])
+    await after(100)
+    expect(readerLed()).toEqual(['Next photo'])
+  })
+
   test('takes longer to put a screen reader back after a screen of another app: the photo picker, the camera', async () => {
     await phone.puts('background')
     await phone.covers(true)

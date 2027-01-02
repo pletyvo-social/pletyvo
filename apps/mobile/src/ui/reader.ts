@@ -19,8 +19,8 @@ let on = false
 let find: Find | null = null
 let words = ''
 let stop = () => {}
-/** Something is over the page. */
-let covered = false
+/** Something is over the page: a sheet says so itself, and an Android's windows tell of everything else. */
+const over = { sheet: false, window: false }
 /** When a screen reader has found its place after the last of that. */
 let found = 0
 
@@ -28,7 +28,9 @@ let found = 0
 export const readerIsOn = (): boolean => on
 
 /** Whether a screen reader looks for its own place now, and heeds nothing else. */
-export const readerLooks = (): boolean => covered || Date.now() < found
+export const readerLooks = (): boolean => covered() || Date.now() < found
+
+const covered = () => over.sheet || over.window
 
 /**
  * Where a screen reader goes on. By itself it begins at the top of the page
@@ -39,7 +41,7 @@ export const readerLooks = (): boolean => covered || Date.now() < found
 export function leadReader(to: Find | null, said = '', inSheet = false): void {
   find = to
   words = said
-  if (inSheet || !covered) begin(inSheet)
+  if (inSheet || !covered()) begin(inSheet)
 }
 
 function begin(atOnce = false) {
@@ -75,8 +77,16 @@ export function tellReader(said: string): void {
 
 /** Something has come over the page, or left it: the app's own, or another one's. */
 export function pageCovered(now: boolean, whose: keyof typeof LOOKS = 'own'): void {
-  covered = now
-  if (now) return stop()
+  cover('sheet', now, whose)
+}
+
+/**
+ * A question that follows a menu takes the front from it, and the app's own
+ * window hears nothing of that: the menu has gone, and the page isn't free.
+ */
+function cover(by: keyof typeof over, now: boolean, whose: keyof typeof LOOKS) {
+  over[by] = now
+  if (covered()) return stop()
   found = Date.now() + LOOKS[whose]
   if (find || words) begin()
 }
@@ -95,7 +105,8 @@ export function watchReader(): () => void {
   const watching = [AccessibilityInfo.addEventListener('screenReaderChanged', know)]
   if (Platform.OS === 'android') watching.push(...watchWindows())
   return () => {
-    covered = false
+    over.sheet = false
+    over.window = false
     for (const each of watching) each.remove()
   }
 }
@@ -107,9 +118,9 @@ function watchWindows() {
     AppState.addEventListener('change', (state) => {
       if (state === 'background') whose = 'other'
     }),
-    AppState.addEventListener('blur', () => pageCovered(true)),
+    AppState.addEventListener('blur', () => cover('window', true, 'own')),
     AppState.addEventListener('focus', () => {
-      pageCovered(false, whose)
+      cover('window', false, whose)
       whose = 'own'
     }),
   ]
