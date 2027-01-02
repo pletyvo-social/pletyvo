@@ -1,6 +1,19 @@
 import { platform } from '@pletyvo/api-client/platform'
 import type { Pack } from '@pletyvo/types'
 
+/** What the server takes for a sticker, and how long its words may be. */
+export const STICKER_LIMITS = { name: 64, caption: 100, reason: 500, bytes: 512 * 1024, types: ['image/png', 'image/webp', 'image/gif'] } as const
+/** Who can open a pack of one's own. */
+export const PACK_VISIBILITIES = ['public', 'friends', 'private'] as const
+
+/** Who can open the pack, as a key of `stickers`. */
+export const audienceOf = ({ visibility }: Pick<Pack, 'visibility'>) => (visibility === 'members' ? ('membersLabel' as const) : visibility)
+/** Why a pack doesn't open, as a key of `stickers`. */
+export function whyClosed({ deleted, visibility }: Pick<Pack, 'deleted' | 'visibility'>) {
+  if (deleted) return 'deleted' as const
+  return visibility === 'members' ? ('members' as const) : visibility === 'friends' ? ('friendsOnly' as const) : ('locked' as const)
+}
+
 export type StickerRef = { id: string; caption: string }
 export function recentStickers(packs: Pack[], ids: string[]) {
   const byId = new Map(packs.flatMap((p) => p.stickers).map((s) => [s.id, s]))

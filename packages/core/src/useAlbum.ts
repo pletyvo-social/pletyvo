@@ -2,7 +2,7 @@ import { errorText } from '@pletyvo/api-client/api'
 import { sessionGeneration } from '@pletyvo/api-client/session'
 import type { AlbumPhoto, AlbumView } from '@pletyvo/types'
 import i18n from 'i18next'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   addPhotos,
   ALBUM_LIMITS,
@@ -17,6 +17,7 @@ import {
 } from './albums'
 import type { DraftDevice } from './drafts/draftFiles'
 import { LIMITS } from './myProfile'
+import { useOneAtATime } from './useOneAtATime'
 import { useResource } from './useResource'
 
 /** A photo picked to add, until it is in the album. */
@@ -37,16 +38,6 @@ const PARALLEL_UPLOADS = 3
 const BATCH = 5
 /** How long a message stays. */
 const NOTICE_MS = 8000
-
-/** Runs each change given after the ones before it have been answered, failed or not. */
-function useOneAtATime() {
-  const last = useRef<Promise<unknown>>(Promise.resolve())
-  return useCallback(<T>(run: () => Promise<T>): Promise<T> => {
-    const turn = last.current.then(run)
-    last.current = turn.catch(() => undefined)
-    return turn
-  }, [])
-}
 
 /** An album, and what its owner does with the photos in it. What is still on its way stops with the page. */
 export function useAlbum(id: string, device: Pick<DraftDevice, 'isForeign' | 'toJpeg' | 'show' | 'letGo'>) {

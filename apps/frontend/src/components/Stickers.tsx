@@ -1,9 +1,9 @@
-import { api, errorText } from '@pletyvo/api-client/api'
+import { errorText } from '@pletyvo/api-client/api'
 import { useMyProfile } from '@pletyvo/core/myProfile'
-import { type PickerTab, readPickerTab, savePickerTab, stickerImage, type StickerRef } from '@pletyvo/core/stickers'
-import { useResource } from '@pletyvo/core/useResource'
+import { type PickerTab, readPickerTab, savePickerTab, stickerImage, type StickerRef, whyClosed } from '@pletyvo/core/stickers'
+import { usePack } from '@pletyvo/core/usePack'
 import { useStickerPicker } from '@pletyvo/core/useStickerPicker'
-import type { Pack, Sticker } from '@pletyvo/types'
+import type { Sticker } from '@pletyvo/types'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useParams } from 'react-router'
@@ -337,28 +337,13 @@ export function PackPopup({
   selected?: string
   changed?: () => void
 }) {
-  const { loaded, retry } = useResource<Pack>(path)
+  const { loaded, picked, chosen, choose, busy, error, collect, takeDown } = usePack(path, { selected, changed })
   const { profile } = useMyProfile()
   const { t } = useTranslation()
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [chosen, select] = useState(selected)
   const pack = loaded.status === 'ready' ? loaded.data : null
-  async function action(url: string, method: 'DELETE' | 'PUT', permanent = false) {
-    const reason = permanent ? window.prompt(t('stickers.confirm')) : ''
-    if (reason === null) return
-    setError('')
-    setBusy(true)
-    try {
-      await api(url, { method, ...(permanent && { body: { reason } }) })
-      changed?.()
-      if (permanent) close()
-      else retry()
-    } catch (err) {
-      setError(errorText(err))
-    } finally {
-      setBusy(false)
-    }
+  async function takeForGood(what: 'sticker' | 'pack') {
+    const reason = window.prompt(t('stickers.confirm'))
+    if (reason !== null && (await takeDown(what, reason))) close()
   }
   return (
     <Sheet title={pack?.name || t('stickers.title')} close={close}>
@@ -373,18 +358,15 @@ export function PackPopup({
               <Link to={pack.visibility === 'members' ? '/g/' + pack.owner : '/u/' + pack.owner}>@{pack.owner}</Link>
               <div className={styles.grid}>
                 {pack.stickers.map((s) => (
-                  <button type="button" key={s.id} aria-pressed={s.id === chosen} onClick={() => select(s.id)}>
+                  <button type="button" key={s.id} aria-pressed={s.id === picked} onClick={() => choose(s.id)}>
                     <img src={s.smallUrl} alt={s.caption || t('stickers.one')} />
                   </button>
                 ))}
               </div>
-              {chosen && <small>{pack.stickers.find((s) => s.id === chosen)?.caption}</small>}
+              {chosen && <small>{chosen.caption}</small>}
               {pack.canEdit && <Link to={'/stickers/' + pack.id + '/edit'}>{t('stickers.edit')}</Link>}
               {!pack.mine && (
-                <Button
-                  disabled={busy}
-                  onClick={() => void action('/sticker-packs/' + pack.id + '/collection', pack.inCollection ? 'DELETE' : 'PUT')}
-                >
+                <Button disabled={busy} onClick={() => void collect()}>
                   {t(pack.inCollection ? 'stickers.uncollect' : 'stickers.collect')}
                 </Button>
               )}
@@ -392,28 +374,18 @@ export function PackPopup({
           ) : (
             <>
               {preview}
-              <p>
-                {t(
-                  pack.deleted
-                    ? 'stickers.deleted'
-                    : pack.visibility === 'members'
-                      ? 'stickers.members'
-                      : pack.visibility === 'friends'
-                        ? 'stickers.friendsOnly'
-                        : 'stickers.locked',
-                )}
-              </p>
+              <p>{t(`stickers.${whyClosed(pack)}`)}</p>
               {pack.visibility === 'members' && <Link to={'/g/' + pack.owner}>@{pack.owner}</Link>}
             </>
           )}
           {profile?.admin && (
             <>
-              {chosen && (
-                <Button disabled={busy} variant="secondary" onClick={() => void action('/admin/stickers/' + chosen, 'DELETE', true)}>
+              {picked && (
+                <Button disabled={busy} variant="secondary" onClick={() => void takeForGood('sticker')}>
                   {t('stickers.takeSticker')}
                 </Button>
               )}
-              <Button disabled={busy} variant="secondary" onClick={() => void action('/admin/sticker-packs/' + pack.id, 'DELETE', true)}>
+              <Button disabled={busy} variant="secondary" onClick={() => void takeForGood('pack')}>
                 {t('stickers.takePack')}
               </Button>
             </>
