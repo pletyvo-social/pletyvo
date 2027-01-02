@@ -33,6 +33,8 @@ type Props = {
   canReact: boolean
   /** Someone was led to it: it is marked for a moment. */
   marked: boolean
+  /** It was to be deleted, and could not be. */
+  notDeleted: boolean
   /** Leads to the comment that it answers; undefined when that isn't in the list. */
   onShowAnswered?: () => void
   /** Starts an answer to it; undefined where nobody may comment. */
@@ -45,7 +47,7 @@ type Props = {
 }
 
 /** One comment, with all that one can do to it. */
-export function CommentItem({ comment, canReact, marked, onShowAnswered, onReply, onEdited, onDelete, start, ref }: Props) {
+export function CommentItem({ comment, canReact, marked, notDeleted, onShowAnswered, onReply, onEdited, onDelete, start, ref }: Props) {
   const { t } = useTranslation()
   const styles = useStyles()
   const { minHeight, hitSlop } = useLow()
@@ -196,6 +198,11 @@ export function CommentItem({ comment, canReact, marked, onShowAnswered, onReply
         {(like.failed || reactions.failed) && (
           <LiveText size="small" weight="medium" tone="like">
             {t(like.failed ? 'post.likeFailed' : 'comments.reactFailed')}
+          </LiveText>
+        )}
+        {notDeleted && (
+          <LiveText size="small" weight="medium" tone="like">
+            {t('comments.delete.failed')}
           </LiveText>
         )}
       </View>

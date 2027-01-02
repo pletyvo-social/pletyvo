@@ -255,14 +255,25 @@ describe('a comment', () => {
     expect(button('Comments 1')).toBeOnTheScreen()
   })
 
-  test('stays when it could not be deleted, which is said', async () => {
-    await under([commentOf({ may: { delete: true } })], { answers: { 'DELETE /posts/c1': offline } })
+  test('stays when it could not be deleted, which is said right under it', async () => {
+    const answer = commentOf({ id: 'c2', author: marko, content: '<p>I agree</p>' })
+    const server = await under([commentOf({ may: { delete: true } }), answer], { answers: { 'DELETE /posts/c1': offline } })
     await press("Actions for Taras's comment")
     await press('Delete')
     await phone.answer('Delete')
-    expect(await screen.findByText("Couldn't delete the comment. Try again.")).toBeOnTheScreen()
-    expect(said()).toEqual(['Well said'])
-    expect(button('Comments 1')).toBeOnTheScreen()
+    const reason = "Couldn't delete the comment. Try again."
+    expect(await screen.findByText(reason)).toBeOnTheScreen()
+    const [deleted] = screen.getAllByTestId('comment')
+    expect(within(deleted).getByText(reason)).toBeOnTheScreen()
+    expect(said()).toEqual(['Well said', 'I agree'])
+    expect(button('Comments 2')).toBeOnTheScreen()
+
+    server.answers['DELETE /posts/c1'] = null
+    await press("Actions for Taras's comment")
+    await press('Delete')
+    await phone.answer('Delete')
+    await waitFor(() => expect(said()).toEqual(['I agree']))
+    expect(screen.queryByText(reason)).toBeNull()
   })
 })
 

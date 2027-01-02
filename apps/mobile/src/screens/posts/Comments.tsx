@@ -48,7 +48,8 @@ export function Comments({ post, list, count, onCountChange, asked }: Props) {
   const reveal = useReveal()
   const lead = useLead()
   const waiting = useCommentsWaiting(post.wall.id)
-  const [deleteFailed, setDeleteFailed] = useKept('comment not deleted', false)
+  /** The comment that could not be deleted. It says so itself: the end of a long list would be out of view. */
+  const [notDeleted, setNotDeleted] = useKept<string | null>('comment not deleted', null)
   const { status = 'loading', items = [], earlier = 'idle' } = list ?? {}
   const mayComment = post.permissions.comment && !waiting
 
@@ -97,11 +98,11 @@ export function Comments({ post, list, count, onCountChange, asked }: Props) {
       confirm: t('comments.delete.confirm'),
     })
     if (!sure) return
-    setDeleteFailed(false)
+    setNotDeleted(null)
     try {
       await deleteComment(comment)
     } catch {
-      setDeleteFailed(true)
+      setNotDeleted(comment.id)
       return
     }
     const at = items.findIndex(({ id }) => id === comment.id)
@@ -155,6 +156,7 @@ export function Comments({ post, list, count, onCountChange, asked }: Props) {
               comment={comment}
               canReact={!post.wordsOnly}
               marked={marked === comment.id}
+              notDeleted={notDeleted === comment.id}
               onShowAnswered={answered && items.some(({ id }) => id === answered) ? () => leadTo(answered) : undefined}
               onReply={mayComment && !post.wordsOnly ? () => reply(comment) : undefined}
               onEdited={(now) => list?.update(now)}
@@ -162,11 +164,6 @@ export function Comments({ post, list, count, onCountChange, asked }: Props) {
             />
           )
         })}
-      {deleteFailed && (
-        <LiveText size="small" weight="strong" tone="like">
-          {t('comments.delete.failed')}
-        </LiveText>
-      )}
       {mayComment && (
         <CommentForm
           ref={form}
