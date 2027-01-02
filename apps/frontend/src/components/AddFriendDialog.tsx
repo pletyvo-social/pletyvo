@@ -1,8 +1,8 @@
-import { ApiError, errorText } from '@pletyvo/api-client/api'
-import { acceptFriend, askFriend, FRIEND_MESSAGE_MAX, lookupFriend, refreshFriendSummary } from '@pletyvo/core/friends'
+import { useFriendLookup, whyNotFound } from '@pletyvo/core/friendLookup'
+import { FRIEND_MESSAGE_MAX } from '@pletyvo/core/friends'
 import { actorName, serverOf } from '@pletyvo/core/views'
-import type { FriendLookup, FriendView } from '@pletyvo/types'
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import type { FriendView } from '@pletyvo/types'
+import { type FormEvent, type ReactNode, useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from './ActorAvatar'
 import { Button } from './Button'
@@ -19,18 +19,6 @@ type Props = {
   onChanged: (result: FriendView) => void
 }
 
-/** `olena`, `@olena`, `olena@server` or `@olena@server`, without spaces. */
-const ADDRESS = /^@?[^\s@]+(?:@[^\s@]+)?$/u
-/** Wait this long after the last keystroke before looking up. */
-const LOOKUP_DELAY = 400
-
-type Lookup =
-  | { status: 'idle' }
-  | { status: 'invalid' }
-  | { status: 'searching' }
-  | { status: 'found'; person: FriendLookup }
-  | { status: 'failed'; error: unknown }
-
 /**
  * Asks someone to be friends: their address first, then their card, so the
  * user sees whom the request goes to before sending it. A dialog on wide
@@ -43,17 +31,10 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
   const introId = useId()
   const inputId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
-  const [address, setAddress] = useState('')
-  // The answer for one address (and try): what is shown is worked out from it below.
-  const [answer, setAnswer] = useState<{ key: string; lookup: Lookup } | null>(null)
-  const [attempt, setAttempt] = useState(0)
-  const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [sendError, setSendError] = useState('')
-  // Each opening of the dialog: a late answer from an earlier one changes nothing here.
-  const session = useRef(0)
-  // Requests sent or accepted so far, so a lookup can tell it may have read too early.
-  const writes = useRef(0)
+  const { typed: address, type, lookup, names, again, message, write, busy, error: sendError, send, accept, reset } = useFriendLookup(
+    ownHandle,
+    onChanged,
+  )
   const ownServer = serverOf(ownHandle) ?? ''
 
   useEffect(() => {
@@ -69,94 +50,16 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
 
   /** Closes, and starts afresh next time. */
   function close() {
-    setAddress('')
-    setAnswer(null)
-    setMessage('')
-    setSendError('')
-    setBusy(false)
-    session.current += 1
+    reset()
     onClose()
   }
-
-  const value = address.trim()
-  const valid = ADDRESS.test(value)
-  const key = `${value}#${attempt}`
-  const lookup: Lookup = !value
-    ? { status: 'idle' }
-    : !valid
-      ? { status: 'invalid' }
-      : answer?.key === key
-        ? answer.lookup
-        : { status: 'searching' }
-  // The address on screen now, for answers that arrive after it changed.
-  const shownKey = useRef(key)
-  useEffect(() => {
-    shownKey.current = key
-  }, [key])
-
-  useEffect(() => {
-    if (!value || !valid) return
-    let live = true
-    const look = () => {
-      const writesBefore = writes.current
-      const settle = (lookup: Lookup) => {
-        if (!live) return
-        // A request sent or accepted meanwhile may be missing from this answer: read again.
-        if (writes.current !== writesBefore) look()
-        else setAnswer({ key, lookup })
-      }
-      lookupFriend(value).then(
-        (person) => settle({ status: 'found', person }),
-        (error: unknown) => settle({ status: 'failed', error }),
-      )
-    }
-    const timer = setTimeout(look, LOOKUP_DELAY)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [value, valid, key])
 
   // The server of the person found: a request to someone elsewhere goes there.
   const theirServer = lookup.status === 'found' ? serverOf(lookup.person.actor.handle) : undefined
 
-  /** The name and server the address names, for the messages. */
-  function parts() {
-    const [name, server] = value.replace(/^@/, '').split('@')
-    return { name, server: server ?? ownServer }
-  }
-
-  async function act(step: () => Promise<FriendView>) {
-    if (lookup.status !== 'found') return
-    const opened = session.current
-    // The draft, the card and its error now may belong to someone else, or a later opening.
-    const stillHere = () => session.current === opened && shownKey.current === key
-    setBusy(true)
-    setSendError('')
-    try {
-      const result = await step()
-      writes.current += 1
-      const person = { ...lookup.person, ...result }
-      // Only while this address is still the one shown: a newer lookup keeps its answer.
-      if (stillHere()) {
-        setAnswer({ key, lookup: { status: 'found', person } })
-        setMessage('')
-      }
-      onChanged(result)
-      void refreshFriendSummary()
-    } catch (failure) {
-      if (stillHere()) setSendError(errorText(failure))
-    } finally {
-      // Busy disables every card, so in one opening the request ending is the only one.
-      if (session.current === opened) setBusy(false)
-    }
-  }
-
-  function send(e: FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault()
-    if (lookup.status !== 'found' || lookup.person.friendship !== 'none') return
-    const handle = lookup.person.actor.handle ?? value
-    void act(() => askFriend(handle, message.trim() || undefined))
+    void send()
   }
 
   return (
@@ -199,12 +102,7 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
               type="text"
               inputMode="email"
               value={address}
-              onChange={(e) => {
-                setAddress(e.target.value)
-                setSendError('')
-                // The note was written for the previous address, not whoever this one names.
-                setMessage('')
-              }}
+              onChange={(e) => type(e.target.value)}
               placeholder={t('friends.addressPlaceholder')}
               autoComplete="off"
               autoCapitalize="none"
@@ -218,9 +116,7 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
                 className={styles.iconButton}
                 aria-label={t('friends.clear')}
                 onClick={() => {
-                  setAddress('')
-                  setSendError('')
-                  setMessage('')
+                  type('')
                   // This button goes away with the address, so focus would be lost.
                   inputRef.current?.focus()
                 }}
@@ -240,10 +136,10 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
             )}
             {lookup.status === 'searching' && <Notice icon="clock">{t('friends.lookup.searching')}</Notice>}
             {lookup.status === 'failed' && (
-              <FailedLookup error={lookup.error} parts={parts()} onRetry={() => setAttempt((n) => n + 1)} />
+              <FailedLookup error={lookup.error} parts={names} onRetry={again} />
             )}
             {lookup.status === 'found' && (
-              <form className={styles.person} onSubmit={send}>
+              <form className={styles.person} onSubmit={submit}>
                 <div className={styles.personHead}>
                   <ActorAvatar actor={lookup.person.actor} size={48} />
                   <div className={styles.personInfo}>
@@ -263,10 +159,7 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
                       </Button>
                     )}
                     {lookup.person.friendship === 'incoming' && (
-                      <Button
-                        disabled={busy}
-                        onClick={() => void act(() => acceptFriend(lookup.person.actor.handle ?? value))}
-                      >
+                      <Button disabled={busy} onClick={() => void accept()}>
                         {t('friends.accept')}
                       </Button>
                     )}
@@ -294,7 +187,7 @@ export function AddFriendDialog({ open, ownHandle, onClose, onChanged }: Props) 
                     // The note was taken on Send: anything typed while it goes would be lost.
                     // Read-only rather than disabled, so focus stays here and the text stays readable.
                     readOnly={busy}
-                    onChange={(e) => setMessage(e.target.value)}
+                    onChange={(e) => write(e.target.value)}
                     aside={
                       // Hidden from screen readers: inside the live box it would be read out on every keystroke.
                       <span className={styles.muted} aria-hidden="true">
@@ -337,26 +230,23 @@ function FailedLookup({
   onRetry: () => void
 }) {
   const { t } = useTranslation()
-  const code = error instanceof ApiError ? error.code : ''
-  if (code === 'FRIEND_SELF')
-    return <Notice icon="me">{t('friends.lookup.self')}</Notice>
-  // Nobody by that name: here, or on the other server.
-  if (code === 'PROFILE_NOT_FOUND' || code === 'ACTOR_NOT_FOUND')
+  const found = whyNotFound(error)
+  if (found.why === 'self') return <Notice icon="me">{t('friends.lookup.self')}</Notice>
+  if (found.why === 'notFound')
     return (
       <Notice icon="alert" tone="warn">
         {t('friends.lookup.notFound', parts)}
       </Notice>
     )
-  if (error instanceof ApiError && error.status < 500 && code !== 'NETWORK_ERROR')
+  if (found.why === 'said')
     return (
       <Notice icon="alert" tone="warn">
-        {errorText(error)}
+        {found.words}
       </Notice>
     )
-  // No answer, or a broken one: worth another try. When the other server is silent, this one says so in its message.
   return (
     <Notice icon="alert" tone="warn" action={<Button size="sm" variant="secondary" onClick={onRetry}>{t('app.retry')}</Button>}>
-      {code === 'SERVER_UNREACHABLE' ? errorText(error) : t('friends.lookup.noAnswer')}
+      {found.words ?? t('friends.lookup.noAnswer')}
     </Notice>
   )
 }

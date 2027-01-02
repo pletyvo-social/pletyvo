@@ -1,8 +1,7 @@
-import { errorText } from '@pletyvo/api-client/api'
-import { acceptFriend, dropFriendRequest } from '@pletyvo/core/friends'
-import { failureKey, notificationMessage, notificationPath, readNotification, requestAnswered } from '@pletyvo/core/notifications'
+import { failureKey, notificationMessage, notificationPath } from '@pletyvo/core/notifications'
 import { useFormatRelative } from '@pletyvo/core/time'
-import type { Friendship, NotificationView } from '@pletyvo/types'
+import { useNotificationLine } from '@pletyvo/core/useNotificationPage'
+import type { NotificationView } from '@pletyvo/types'
 import { useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -33,8 +32,8 @@ type Props = {
 export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }: Props) {
   const { t } = useTranslation()
   const formatRelative = useFormatRelative()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const line = useNotificationLine(view, onChange)
+  const { busy, error, setError } = line
   const [copied, setCopied] = useState(false)
   const link = useRef<HTMLAnchorElement>(null)
   const { key, values } = notificationMessage(view)
@@ -42,35 +41,15 @@ export function NotificationRow({ view, myHandle, onOpen, onChange, onDismiss }:
   // A liked comment shows its own start, not its post's.
   const excerpt = (view.comment ?? view.post)?.excerpt ?? view.failedPost?.text
   const failedText = view.failedPost?.text
-  const person = first?.handle ?? first?.username ?? ''
-
-  function answered(friendship: Friendship) {
-    requestAnswered(view.id, friendship)
-    onChange?.(view.id, { friendship })
-  }
 
   function open() {
-    readNotification(view).catch(() => {
-      // Still unread on the server: the line shows it again.
-    })
+    line.read()
     onOpen?.()
   }
 
   async function answer(accept: boolean) {
-    setBusy(true)
-    setError('')
-    try {
-      if (accept) await acceptFriend(person)
-      else await dropFriendRequest(person, 'incoming')
-      answered(accept ? 'friends' : 'none')
-      // The buttons are gone: focus stays on the line, not lost to the page.
-      link.current?.focus()
-      await readNotification(view).catch(() => undefined)
-    } catch (failure) {
-      setError(errorText(failure))
-    } finally {
-      setBusy(false)
-    }
+    // The buttons are gone: focus stays on the line, not lost to the page.
+    if (await line.answer(accept)) link.current?.focus()
   }
 
   async function copy(text: string) {

@@ -1,12 +1,12 @@
 import { errorText } from '@pletyvo/api-client/api'
 import { initialOf, useMyProfile } from '@pletyvo/core/myProfile'
 import { deletePost } from '@pletyvo/core/posts'
-import { addressErrorText, addressOf, mayFindLater, SEARCH_TABS, type SearchTab, searchPaths } from '@pletyvo/core/search'
+import { addressErrorText, mayFindLater, SEARCH_TABS, type SearchTab, searchPaths } from '@pletyvo/core/search'
 import { usePaged } from '@pletyvo/core/usePaged'
 import { useResource } from '@pletyvo/core/useResource'
+import { useSearchField } from '@pletyvo/core/useSearchField'
 import { actorName, actorPath, avatarColorOf, serverOf } from '@pletyvo/core/views'
 import type { GroupSummary, PersonResult, Post } from '@pletyvo/types'
-import { type FormEvent, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { ActorAvatar } from '../components/ActorAvatar'
@@ -22,8 +22,6 @@ import { VerifiedBadge } from '../components/VerifiedBadge'
 import page from './Page.module.css'
 import styles from './SearchPage.module.css'
 
-/** How long typing pauses before the results follow (not for addresses: those wait for Enter). */
-const TYPING_PAUSE_MS = 350
 /** Of each kind on the "All" tab. */
 const PREVIEW = 3
 const PAGE = 20
@@ -50,39 +48,22 @@ export function SearchPage() {
   const q = params.get('q')?.trim() ?? ''
   const tabParam = params.get('tab') as SearchTab | null
   const tab: SearchTab = tabParam && SEARCH_TABS.includes(tabParam) ? tabParam : 'all'
-  const [text, setText] = useState(q)
-  const [shownQ, setShownQ] = useState(q)
-
-  // The header's field (or Back) changed the address: show its text here.
-  // Not when this field's own typing changed it: the address has it trimmed,
-  // and a space typed before a pause must stay.
-  if (q !== shownQ) {
-    setShownQ(q)
-    if (text.trim() !== q) setText(q)
-  }
-
   const show = (next: string, nextTab: SearchTab = tab) => setParams(paramsOf(next, nextTab), { replace: true })
-
   // Names and words follow the typing; an address is asked of its server only on Enter.
-  useEffect(() => {
-    if (text.trim() === q || addressOf(text)) return
-    const timer = setTimeout(() => setParams(paramsOf(text, tab), { replace: true }), TYPING_PAUSE_MS)
-    return () => clearTimeout(timer)
-  }, [text, q, tab, setParams])
-
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    show(text)
-  }
-
-  const address = addressOf(q)
-  const pendingAddress = addressOf(text) && text.trim() !== q ? text.trim() : null
+  const { text, setText, submit, address, pending: pendingAddress } = useSearchField(q, tab, show)
 
   return (
     <main className={page.withAside}>
       <div className={page.stack}>
         <h1 className={styles.title}>{t('search.title')}</h1>
-        <form role="search" className={styles.form} onSubmit={submit}>
+        <form
+          role="search"
+          className={styles.form}
+          onSubmit={(event) => {
+            event.preventDefault()
+            submit()
+          }}
+        >
           <Icon name="search" size={18} className={styles.fieldIcon} />
           <label htmlFor="search-page-field" className="visually-hidden">
             {t('search.fieldLabel')}

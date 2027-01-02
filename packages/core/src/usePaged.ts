@@ -8,6 +8,8 @@ export const pageOf = (path: string, limit: number, cursor?: string) =>
 export type Paged<T> = Pick<ListCopy<T>, 'items' | 'more' | 'moreError'> & {
   status: 'loading' | 'ready' | 'failed'
   error?: unknown
+  /** Another one each time the list starts over, or is that of another path; undefined until there is one. */
+  start?: number
   /** The list of an earlier path, shown while this one loads. */
   stale: boolean
   retry: () => void
@@ -47,6 +49,7 @@ export function usePaged<T>(path: string | null, limit: number, idOf: (item: T) 
     status: list ? 'ready' : loaded.status,
     ...(loaded.status === 'failed' && { error: loaded.error }),
     items: list?.items ?? [],
+    start: list?.start,
     more: list?.more ?? 'idle',
     moreError: list?.moreError,
     stale: list !== null && loaded.status !== 'ready',

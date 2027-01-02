@@ -79,6 +79,7 @@ export function useFriendList(path: string) {
   return {
     loaded: list.loaded,
     retry: list.restart,
+    refreshOrThrow: list.refreshOrThrow,
     loadMore: list.loadMore,
     /**
      * Runs `step`, which changes on the server where the user stands with

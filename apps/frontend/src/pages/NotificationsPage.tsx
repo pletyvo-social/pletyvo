@@ -1,9 +1,7 @@
 import { errorText } from '@pletyvo/api-client/api'
 import { useMyProfile } from '@pletyvo/core/myProfile'
-import { dismissNotification, type NotificationTab, readAllNotifications, useNotifications, withMarks } from '@pletyvo/core/notifications'
-import { useNotificationList } from '@pletyvo/core/useNotificationList'
-import type { NotificationView } from '@pletyvo/types'
-import { useState } from 'react'
+import type { NotificationTab } from '@pletyvo/core/notifications'
+import { NOTIFICATION_TABS, useNotificationPage } from '@pletyvo/core/useNotificationPage'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
@@ -18,34 +16,8 @@ import styles from './NotificationsPage.module.css'
 export function NotificationsPage() {
   const { t } = useTranslation()
   const { profile } = useMyProfile()
-  // Read here, in another tab or in the bell: the marks lie over every page loaded.
-  const { count, marks } = useNotifications()
-  const [tab, setTab] = useState<NotificationTab>('all')
-  const { loaded, restart, loadMore, edit } = useNotificationList(tab)
-  const [error, setError] = useState('')
+  const { tab, choose, loaded, retry, loadMore, items, error, canMark, markAll, dismiss, changed } = useNotificationPage()
   const list = loaded.status === 'ready' ? loaded.data : null
-  const items = list ? withMarks(list.items, marks) : []
-
-  async function markAll() {
-    if (items.length === 0) return
-    setError('')
-    // The newest line shown: one that arrives meanwhile stays unread.
-    const upTo = items[0].id
-    try {
-      await readAllNotifications(upTo)
-    } catch (failure) {
-      setError(errorText(failure))
-    }
-  }
-
-  async function dismiss(view: NotificationView) {
-    setError('')
-    try {
-      await dismissNotification(view)
-    } catch (failure) {
-      setError(errorText(failure))
-    }
-  }
 
   return (
     <main className={page.stack}>
@@ -55,7 +27,7 @@ export function NotificationsPage() {
           <Button
             size="sm"
             variant="secondary"
-            disabled={items.length === 0 || ((count ?? 0) === 0 && items.every((item) => item.read))}
+            disabled={!canMark}
             onClick={() => void markAll()}
           >
             {t('notifications.markAllRead')}
@@ -67,15 +39,8 @@ export function NotificationsPage() {
         <FilterTabs<NotificationTab>
           label={t('notifications.tabsLabel')}
           value={tab}
-          onChange={(value) => {
-            setError('')
-            setTab(value)
-          }}
-          options={[
-            { value: 'all', label: t('notifications.tabs.all') },
-            { value: 'friends', label: t('notifications.tabs.friends') },
-            { value: 'groups', label: t('notifications.tabs.groups') },
-          ]}
+          onChange={choose}
+          options={NOTIFICATION_TABS.map((value) => ({ value, label: t(`notifications.tabs.${value}`) }))}
         />
       </div>
 
@@ -89,7 +54,7 @@ export function NotificationsPage() {
         <LoadState
           failed={loaded.status === 'failed'}
           message={loaded.status === 'failed' ? errorText(loaded.error) : undefined}
-          onRetry={restart}
+          onRetry={retry}
         />
       ) : items.length === 0 && !list.cursor ? (
         <Card className={styles.empty}>
@@ -105,7 +70,7 @@ export function NotificationsPage() {
                 key={view.id}
                 view={view}
                 myHandle={profile.handle}
-                onChange={(id, change) => edit((all) => all.map((item) => (item.id === id ? { ...item, ...change } : item)))}
+                onChange={changed}
                 onDismiss={(next) => void dismiss(next)}
               />
             ))}
