@@ -1,4 +1,5 @@
 import type { BottomSheetProps } from '@expo/ui/community/bottom-sheet'
+import type { DateTimePickerProps } from '@expo/ui/community/datetime-picker'
 import type { HcaptchaProps } from '@hcaptcha/react-native-hcaptcha/Hcaptcha'
 import type { DocumentPickerAsset, DocumentPickerResult } from 'expo-document-picker'
 import type { ImageLoadOptions, SaveOptions } from 'expo-image-manipulator'
@@ -46,7 +47,7 @@ const mockSecrets = new Map<string, string>()
 const mockSettings = new Map<string, string>()
 /** How each secret was asked for. */
 const mockAsked: (SecureStoreOptions | undefined)[] = []
-const mockState = { locked: false, full: false, languages: ['uk'], keyboard: 0, top: 0, bottom: 0, left: 0, right: 0, splash: true, copied: null as string | null, scrolled: 0, copying: null as Promise<void> | null, reader: false }
+const mockState = { locked: false, full: false, languages: ['uk'], keyboard: 0, top: 0, bottom: 0, left: 0, right: 0, splash: true, copied: null as string | null, scrolled: 0, copying: null as Promise<void> | null, converting: null as Promise<void> | null, reader: false }
 /** What the phone can't do at the moment, or doesn't let the app do. */
 const mockBroken = new Set<'clipboard' | 'downloads' | 'camera' | 'camera access' | 'picker'>()
 /** What the person chooses each time one of the system's pickers opens, the next one first. */
@@ -61,6 +62,8 @@ const mockWatching = new Set<() => void>()
 const mockSheets: { back: () => void }[] = []
 /** The sheets that the system keeps ready, open or not. */
 const mockReady = new Set<object>()
+/** The system's date pickers on the screen, with what each was given. */
+const mockDates = new Set<DateTimePickerProps>()
 /** What each captcha on the screen was asked for. */
 const mockCaptchas = new Set<HcaptchaProps>()
 /** The caches of pictures that were emptied. */
@@ -198,6 +201,19 @@ jest.mock('@expo/ui/community/bottom-sheet', () => {
   return { BottomSheetModal }
 })
 
+// The system's own way to choose a day: a wheel on an iPhone, a dialog on Android.
+jest.mock('@expo/ui/community/datetime-picker', () => {
+  const { useEffect } = jest.requireActual<typeof import('react')>('react')
+  function DateTimePicker(props: DateTimePickerProps) {
+    useEffect(() => {
+      mockDates.add(props)
+      return () => void mockDates.delete(props)
+    })
+    return null
+  }
+  return { __esModule: true, default: DateTimePicker, DateTimePicker }
+})
+
 jest.mock('react-native-keyboard-controller', () => {
   const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react')
   const watch = (tell: () => void) => {
@@ -311,6 +327,7 @@ jest.mock('expo-image-manipulator', () => ({
   ImageManipulator: {
     manipulate: (uri: string, { maxWidth, maxHeight }: ImageLoadOptions = {}) => ({
       renderAsync: async () => {
+        await mockState.converting
         const file = mockPicked.get(uri)
         if (!file || file.broken) throw new Error('Could not load the image')
         const scale = Math.min(1, (maxWidth ?? Infinity) / (file.width ?? 1), (maxHeight ?? Infinity) / (file.height ?? 1))
@@ -410,6 +427,7 @@ const measured = (part: unknown, top: () => number, height: number) =>
     measureInWindow: (tell: MeasureInWindowOnSuccessCallback) => tell(0, top(), 300, height),
   })
 measured(View, () => 100 - mockState.scrolled, 200)
+measured(TextInput, () => 100 - mockState.scrolled, 200)
 measured(ScrollView, () => 0, 300)
 
 Alert.alert = (title, body, buttons) => void questions.push({ title: title ?? '', body: body ?? '', buttons: buttons ?? [] })
@@ -446,6 +464,10 @@ function playerOf(address: string) {
 const tell = (happens: () => void) =>
   // Not loaded with the phone: most tests need none of it.
   (require('@testing-library/react-native') as typeof import('@testing-library/react-native')).act(async () => happens())
+
+/** The day that it is on this phone at that time. */
+const dayOf = (date?: Date) =>
+  date && [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
 
 /** The window as Jest has it at the start. */
 const upright = Dimensions.get('window')
@@ -526,6 +548,19 @@ export const phone = {
     questions.shift()
     return tell(() => pressed.onPress?.())
   },
+  /** The date picker on the screen: the days it knows, as `1986-07-12`, and what a person does with it. */
+  date() {
+    const [props] = mockDates
+    if (!props) throw new Error('No date picker is on the screen')
+    const { value, minimumDate, maximumDate, display, locale, positiveButton, negativeButton, onValueChange, onDismiss } = props
+    const change = onValueChange as (event: object, date: Date) => void
+    return {
+      ...{ value: dayOf(value), min: dayOf(minimumDate), max: dayOf(maximumDate), display, locale },
+      buttons: [positiveButton?.label, negativeButton?.label],
+      pick: (day: string) => tell(() => change({}, new Date(`${day}T00:00:00`))),
+      dismiss: () => tell(() => onDismiss?.()),
+    }
+  },
   captcha: {
     /** What the captcha on the screen was asked for; null while there is none. */
     asked: () => [...mockCaptchas].at(-1) ?? null,
@@ -553,6 +588,8 @@ export const phone = {
   pickers: () => [...mockPickers],
   /** The pickers' copies are ready only then: a video from the cloud, say. */
   copying: (ready: Promise<void>) => void (mockState.copying = ready),
+  /** Another picture is made of one only then. */
+  converting: (ready: Promise<void>) => void (mockState.converting = ready),
   /** The copies of what was chosen that are still on the phone, by what they are of. */
   copies: () => {
     const { File } = jest.requireMock<typeof import('expo-file-system')>('expo-file-system')
@@ -596,6 +633,7 @@ export const phone = {
     mockState.copied = null
     mockState.scrolled = 0
     mockState.copying = null
+    mockState.converting = null
     mockState.reader = false
     AppState.currentState = 'active'
     jest.mocked<() => void>(TextInput.prototype.focus).mockClear()

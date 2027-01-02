@@ -1,6 +1,6 @@
 import type { ThemeToken } from '@pletyvo/core/themes'
-import type { ReactNode } from 'react'
-import { Pressable, View, type ViewProps } from 'react-native'
+import type { ReactNode, Ref } from 'react'
+import { Pressable, type PressableInstance, View, type ViewProps } from 'react-native'
 import { IN_BUTTON, useStacked } from '../theme/growth'
 import { radius, space, TOUCH } from '../theme/sizes'
 import { useTheme } from '../theme/ThemeProvider'
@@ -61,13 +61,15 @@ type Props = LineProps & {
   role?: Role
   /** For a radio, a box or a switch. */
   checked?: boolean
+  ref?: Ref<PressableInstance>
 }
 
 /** One line of a list that does something: of a menu, a choice, the settings. */
-export function Row({ name, onPress, disabled = false, role = 'button', checked, ...line }: Props) {
+export function Row({ name, onPress, disabled = false, role = 'button', checked, ref, ...line }: Props) {
   const styles = useStyles()
   return (
     <Pressable
+      ref={ref}
       {...spoken(role, { disabled, checked })}
       accessibilityLabel={name ?? [line.label, line.hint].filter(Boolean).join('. ')}
       disabled={disabled}

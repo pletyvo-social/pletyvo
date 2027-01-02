@@ -10,7 +10,7 @@ import { chooseServer, currentServer } from '../device/settings'
 import i18n from '../i18n'
 import { arrive } from './links'
 import { phone } from './phone'
-import { pullCircle } from './show'
+import { pullCircle, scrollList } from './show'
 
 /* The whole app in a test, on the phone of phone.ts and with the servers of server.ts. */
 
@@ -105,6 +105,9 @@ export const page = () => within(screen.queryAllByTestId('open sheet').at(-1) ??
 
 /** Pulls the page in view down with a finger, to have it read again. */
 export const pull = () => act(async () => pullCircle(top().page).onRefresh?.())
+
+/** Scrolls the page in view to here with a finger. */
+export const scrollPage = (y: number) => scrollList(y, top().page)
 
 /** The system's bar above the page in view: its title, and its buttons. */
 export function header() {

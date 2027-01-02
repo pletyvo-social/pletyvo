@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { type ScrollViewProps, StyleSheet, useWindowDimensions, type ViewInstance } from 'react-native'
+import { type HostInstance, type ScrollViewProps, StyleSheet, useWindowDimensions, type ViewInstance } from 'react-native'
 import {
   KeyboardAwareScrollView,
   type KeyboardAwareScrollViewRef,
@@ -30,11 +30,11 @@ const ROW = 110
 const LINE = 36
 
 type Where = 'nearest' | 'middle'
-type Page = { reveal: (part: ViewInstance | null, where?: Where) => void; keepRoom: (points: number) => void }
+type Page = { reveal: (part: HostInstance | null, where?: Where, glide?: boolean) => void; keepRoom: (points: number) => void }
 
 const Page = createContext<Page>({ reveal: () => undefined, keepRoom: () => undefined })
 
-/** Scrolls the page so that a part of it is in view: as little as that takes, or until it is in the middle. */
+/** Scrolls the page so that a part of it is in view: as little as that takes, or until it is in the middle. It glides there, unless told not to. */
 export const useReveal = () => use(Page).reveal
 
 /**
@@ -123,7 +123,7 @@ export const PageScroll = forwardRef<KeyboardAwareScrollViewRef, Props>(function
   const page = useMemo<Page>(
     () => ({
       keepRoom,
-      reveal(part, where = 'nearest') {
+      reveal(part, where = 'nearest', glide = true) {
         scroll.current?.measureInWindow((_x, top, _width, tall) => {
           const first = top + space[3]
           const last = Math.min(top + tall - covered, height - KeyboardController.state().height) - space[3]
@@ -134,7 +134,7 @@ export const PageScroll = forwardRef<KeyboardAwareScrollViewRef, Props>(function
             else if (y < first) by = y - first
             else if (below > 0) by = Math.min(below, y - first)
             // A screen reader that loses its place goes on from what is in view: from something on the way, were the page to glide.
-            const animated = !still && !readerIsOn()
+            const animated = glide && !still && !readerIsOn()
             if (by !== 0) scroll.current?.scrollTo({ y: Math.max(0, offset.current + by), animated })
           })
         })

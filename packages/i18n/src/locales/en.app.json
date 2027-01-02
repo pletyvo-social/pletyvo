@@ -87,8 +87,19 @@
     },
     "unsent": {
       "title": "Sign out?",
-      "body": "What you've written and haven't sent will be lost."
+      "body": "What you haven't sent or saved will be lost."
     },
+    "unsaved": {
+      "title": "Leave without saving?",
+      "body": "What you've changed will be lost.",
+      "leave": "Don't save",
+      "stay": "Keep editing"
+    },
+    "date": {
+      "none": "Not set",
+      "clear": "Clear: {{name}}"
+    },
+    "done": "Done",
     "pick": {
       "library": "Choose from the library",
       "photo": "Take a photo",

@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { View, type ViewProps } from 'react-native'
+import type { ReactNode, Ref } from 'react'
+import { type TextInstance, View, type ViewProps } from 'react-native'
 import { space } from '../theme/sizes'
 import { themed } from '../theme/themed'
 import { Text } from './Text'
@@ -10,9 +10,9 @@ export function Card({ padded = true, style, ...rest }: ViewProps & { padded?: b
   return <View style={[styles.card, padded && styles.padded, style]} {...rest} />
 }
 
-export function CardTitle({ children, count }: { children: ReactNode; count?: number | string }) {
+export function CardTitle({ children, count, ref }: { children: ReactNode; count?: number | string; ref?: Ref<TextInstance> }) {
   return (
-    <Text size="title" weight="strong" accessibilityRole="header">
+    <Text ref={ref} size="title" weight="strong" accessibilityRole="header">
       {children}
       {count != null && (
         <Text weight="regular" tone="muted">

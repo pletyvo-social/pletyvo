@@ -178,10 +178,10 @@ describe('signing out', () => {
 
   it('asks first while something is written and not sent, once', async () => {
     const { app, server } = await signedIn({ 'POST /auth/app/logout': offline })
-    postFormOf('me').store.setState({ text: 'Half a sentence' })
+    await act(async () => postFormOf('me').store.setState({ text: 'Half a sentence' }))
 
     await signOut()
-    expect(phone.question()).toEqual({ title: 'Sign out?', body: "What you've written and haven't sent will be lost." })
+    expect(phone.question()).toEqual({ title: 'Sign out?', body: "What you haven't sent or saved will be lost." })
     await phone.answer('Cancel')
     expect(server.requests()).not.toContain('POST /auth/app/logout')
     expect(app.path()).toBe('/feed')
