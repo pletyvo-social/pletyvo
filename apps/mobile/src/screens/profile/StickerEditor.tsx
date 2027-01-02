@@ -6,7 +6,7 @@ import type { Pack, Packs } from '@pletyvo/types'
 import { Image } from 'expo-image'
 import { type Ref, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ActivityIndicator, Pressable, type PressableInstance, View } from 'react-native'
+import { ActivityIndicator, Pressable, type PressableInstance, View, type ViewInstance } from 'react-native'
 import { type PhoneFile, letGoOf } from '../../device/files'
 import { FormPage, useEndForm } from '../../shell/FormPage'
 import { useColumns } from '../../theme/growth'
@@ -20,7 +20,10 @@ import { Select } from '../../ui/Choice'
 import { LeftToSay } from '../../ui/Counted'
 import { Icon } from '../../ui/Icon'
 import { LoadState } from '../../ui/LoadState'
+import { Notice } from '../../ui/Notice'
 import { NotThere } from '../../ui/NotThere'
+import { onceDrawn } from '../../ui/onceDrawn'
+import { useReveal } from '../../ui/PageScroll'
 import { tellReader } from '../../ui/reader'
 import { Screen } from '../../ui/Screen'
 import { Sortable } from '../../ui/Sortable'
@@ -68,7 +71,7 @@ const keyOf = ({ id, mediaId }: PackItem) => id ?? mediaId ?? ''
 function PackForm({ pack, group, limit }: PackFormOf) {
   const { t } = useTranslation()
   const form = usePackForm({ pack, group, limit })
-  const { items, busy, progress, error } = form
+  const { items, busy, progress, error, notAdded } = form
   const columns = Math.max(useColumns(usePhotoColumns(4, 8)), 2)
   const { attach, waiting, menu } = useAttach({
     label: t('stickers.add'),
@@ -98,6 +101,7 @@ function PackForm({ pack, group, limit }: PackFormOf) {
     lead(() => (next && tiles.current.get(keyOf(next))) ?? adding.current)
   }
 
+  const captioned = items.some(({ caption }) => caption)
   const waits = progress === t('stickers.wait')
   return (
     <>
@@ -105,7 +109,7 @@ function PackForm({ pack, group, limit }: PackFormOf) {
         submit={t('stickers.save')}
         changed={form.changed || busy || waiting}
         waiting={!form.canSave || waiting}
-        failure={error || undefined}
+        failure={notAdded === 0 && error ? error : undefined}
         onSubmit={form.save}
       >
         <Card>
@@ -145,6 +149,7 @@ function PackForm({ pack, group, limit }: PackFormOf) {
               <StickerTile
                 ref={held ? undefined : (tile) => void (tile ? tiles.current.set(keyOf(item), tile) : tiles.current.delete(keyOf(item)))}
                 item={item}
+                captioned={captioned}
                 place={`${at + 1} / ${items.length}`}
                 onPress={() => {
                   setShown(keyOf(item))
@@ -164,6 +169,7 @@ function PackForm({ pack, group, limit }: PackFormOf) {
               {t('stickers.full')}
             </Text>
           )}
+          {notAdded > 0 && <NotAdded number={notAdded} reason={error} />}
         </Card>
         {pack && <DeletePack name={pack.name} busy={busy} run={form.deletePack} />}
       </FormPage>
@@ -184,6 +190,8 @@ function PackForm({ pack, group, limit }: PackFormOf) {
 
 type StickerTileProps = {
   item: PackItem
+  /** Some sticker has a caption: then all have a line for it, and are of the same height. */
+  captioned: boolean
   /** "2 / 7", for a screen reader. */
   place: string
   onPress: () => void
@@ -191,7 +199,7 @@ type StickerTileProps = {
 }
 
 /** A sticker of the form with its caption, which opens it. */
-function StickerTile({ item: { src, caption }, place, onPress, ref }: StickerTileProps) {
+function StickerTile({ item: { src, caption }, captioned, place, onPress, ref }: StickerTileProps) {
   const { t } = useTranslation()
   const styles = useStyles()
   return (
@@ -203,10 +211,11 @@ function StickerTile({ item: { src, caption }, place, onPress, ref }: StickerTil
       style={({ pressed }) => [styles.tile, pressed && pressedStyle]}
     >
       <Image source={{ uri: src }} contentFit="contain" style={styles.picture} />
-      {/* The line is there without words too: all are of the same height. */}
-      <Text size="tiny" tone="muted" numberOfLines={1} style={styles.caption}>
-        {caption || ' '}
-      </Text>
+      {captioned && (
+        <Text size="tiny" tone="muted" numberOfLines={1} style={styles.caption}>
+          {caption || ' '}
+        </Text>
+      )}
     </Pressable>
   )
 }
@@ -241,6 +250,21 @@ function AddTile({ busy, step, disabled, onPress, ref }: AddTileProps) {
         </Text>
       )}
     </Pressable>
+  )
+}
+
+/** Why files that one picked are not among the stickers: below them, where they would have come, and in view. */
+function NotAdded({ number, reason }: { number: number; reason: string }) {
+  const { t } = useTranslation()
+  const reveal = useReveal()
+  const words = useRef<ViewInstance>(null)
+  useEffect(() => onceDrawn(() => reveal(words.current)), [reveal])
+  return (
+    <View ref={words} collapsable={false} testID="not added">
+      <Notice error title={t('phone.packs.notAdded', { number })}>
+        {reason}
+      </Notice>
+    </View>
   )
 }
 

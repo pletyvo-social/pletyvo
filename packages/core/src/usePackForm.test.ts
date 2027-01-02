@@ -118,7 +118,7 @@ describe('a pack there is', () => {
   it('stays with the reason when it can’t be saved or deleted', async () => {
     open({ limit: 5, pack: forest })
     expect(await outcome(form.save, () => server.fail('PATCH /sticker-packs/p1', lost))).toBe(false)
-    expect([form.error, form.busy]).toEqual(['No connection', false])
+    expect([form.error, form.notAdded, form.busy]).toEqual(['No connection', 0, false])
     expect(await outcome(form.deletePack, () => server.fail('DELETE /sticker-packs/p1', lost))).toBe(false)
     expect(form.error).toBe('No connection')
     expect(await outcome(form.deletePack, () => server.answer('DELETE /sticker-packs/p1', undefined))).toBe(true)
@@ -134,6 +134,26 @@ describe('adding stickers', () => {
     await uploaded('m2')
     expect(items()).toEqual(['a', 'b', 'c', 'm2'])
     expect(form.error).toBe(`${FILES} No connection Didn’t fit in the pack — 1`)
+    expect(form.notAdded).toBe(4)
+    await add(file('4'))
+    await uploaded('m4')
+    expect([form.error, form.notAdded]).toEqual(['', 0])
+  })
+
+  it.each([
+    [413, 'PAYLOAD_TOO_LARGE'],
+    [415, 'UNSUPPORTED_MEDIA_TYPE'],
+    [400, 'INVALID_IMAGE'],
+  ])('doesn’t name the kinds and sizes a second time when the server refuses one too (%i)', async (status, code) => {
+    const refused = new ApiError(status, code, 'A sticker has at most 512 × 512 pixels.')
+    open({ limit: 5 })
+    await add(file('photo', 'image/jpeg'), file('1'))
+    await act(async () => up.failed(refused))
+    expect([form.error, form.notAdded]).toEqual([FILES, 2])
+    // Alone the server's words say more.
+    await add(file('1'))
+    await act(async () => up.failed(refused))
+    expect([form.error, form.notAdded]).toEqual(['A sticker has at most 512 × 512 pixels.', 1])
   })
 
   it('holds as many as the server lets it', async () => {

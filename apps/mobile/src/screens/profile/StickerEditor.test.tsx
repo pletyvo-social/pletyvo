@@ -1,6 +1,6 @@
 import type { Language } from '@pletyvo/i18n'
 import type { Pack } from '@pletyvo/types'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react-native'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native'
 import { go, goBack, header, openApp, page, press, signedInBefore, type } from '../../test/app'
 import { packOf, packsOf, stickerIn } from '../../test/packs'
 import { type OnPhone, phone } from '../../test/phone'
@@ -126,7 +126,11 @@ describe('stickers to add', () => {
     expect(page().getByRole('header', { name: 'Stickers · 3 / 4' })).toBeOnTheScreen()
     await add(file('photo.jpg', { type: 'image/jpeg' }), file('big.png', { size: 600_000 }), file('a.png'), file('b.png'))
     expect(phone.pickers()).toEqual([expect.objectContaining({ selectionLimit: 1 })])
-    expect(text(`${kinds} Didn’t fit in the pack — 1`)).toBeOnTheScreen()
+    // It is said where they would be, and not as what came of saving.
+    const why = within(page().getByTestId('not added'))
+    expect(why.getByText('Not added: 3')).toBeOnTheScreen()
+    expect(why.getByText(`${kinds} Didn’t fit in the pack — 1`)).toBeOnTheScreen()
+    expect(page().getAllByTestId('notice')).toHaveLength(1)
     expect(stickers()).toHaveLength(4)
     expect(server.requests().filter((asked) => asked === 'POST /media')).toHaveLength(1)
     // There is no room for more.
@@ -193,6 +197,17 @@ describe('the stickers of a pack', () => {
     )
   })
 
+  test('stand close together while none has a caption', async () => {
+    await openForest({}, forest({ stickers: [stickerIn('owl'), stickerIn('fox')] }))
+    const tile = (at: number) => button(`Sticker, ${at} / 2`)!
+    expect(tile(1).children).toHaveLength(1)
+    await press('Sticker, 2 / 2')
+    await type('Caption', 'Fox')
+    await press('Done')
+    // Then the line is there for all: they are of the same height.
+    expect(tile(1).children).toHaveLength(2)
+  })
+
   test('are put into another order by dragging', async () => {
     phone.window({ width: 402, fontScale: 1 })
     const { server } = await openForest()
@@ -255,6 +270,7 @@ describe('a pack there is', () => {
     server.answers[CHANGE] = refuse(409, 'PACK_CHANGED', 'Someone else has changed it.')
     await pressSave()
     await waitFor(() => expect(text('Someone else has changed it.')).toBeOnTheScreen())
+    expect(page().queryByTestId('not added')).toBeNull()
     expect(app.path()).toMatch(/^\/stickers\/forest\/edit\b/)
     server.answers[CHANGE] = null
     await pressSave()

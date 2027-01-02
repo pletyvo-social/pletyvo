@@ -67,6 +67,7 @@ const shapes = {
   signOut: [{ d: 'M10 4H5v16h5M15 8l4 4-4 4M19 12H9' }],
   chevronLeft: [{ d: 'M15 5l-7 7 7 7' }],
   chevronRight: [{ d: 'M9 5l7 7-7 7' }],
+  chevronUp: [{ d: 'M5 16l7-7 7 7' }],
   chevronDown: [{ d: 'M5 9l7 7 7-7' }],
   check: [{ d: 'M5 12.5l4.5 4.5L19 7.5' }],
   plus: [{ d: 'M12 5v14M5 12h14' }],

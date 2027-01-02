@@ -101,7 +101,7 @@ function PackSheet({ path, sticker, changed, onGone }: Props) {
     foot = (
       <>
         {failure}
-        <Button busy={busy} onPress={() => void collect()}>
+        <Button variant={view.inCollection ? 'secondary' : 'primary'} busy={busy} onPress={() => void collect()}>
           {t(view.inCollection ? 'stickers.uncollect' : 'stickers.collect')}
         </Button>
       </>

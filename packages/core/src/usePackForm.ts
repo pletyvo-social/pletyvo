@@ -20,6 +20,8 @@ export type PackFormOf = {
 /** The server counts uploads by the minute. */
 const NEXT_MINUTE_MS = 61_000
 
+/** What the server calls a file that is no sticker: too large, of another kind, or not to be read. */
+const UNFIT = ['PAYLOAD_TOO_LARGE', 'UNSUPPORTED_MEDIA_TYPE', 'INVALID_IMAGE']
 const canGo = ({ type, size }: File) => (STICKER_LIMITS.types as readonly string[]).includes(type) && size <= STICKER_LIMITS.bytes
 
 /** The form of a sticker pack, new or not. Its stickers are uploaded as they are picked; the pack is saved as a whole. */
@@ -30,6 +32,7 @@ export function usePackForm({ pack, group, limit }: PackFormOf) {
   const [items, setItems] = useState<PackItem[]>(() => saved.map(({ id, caption, smallUrl }) => ({ id, caption: caption ?? '', src: smallUrl })))
   const [progress, setProgress] = useState('')
   const [error, setError] = useState('')
+  const [notAdded, setNotAdded] = useState(0)
   const [busy, setBusy] = useState(false)
   const there = useRef(false)
   useEffect(() => {
@@ -45,9 +48,11 @@ export function usePackForm({ pack, group, limit }: PackFormOf) {
     const good = files.filter(canGo)
     const fit = good.slice(0, room)
     const problems = new Set(good.length < files.length ? [i18n.t('stickers.files')] : [])
+    const said = problems.size > 0
     const added: PackItem[] = []
     setBusy(true)
     setError('')
+    setNotAdded(0)
     for (const [n, file] of fit.entries()) {
       setProgress(`${n + 1} / ${fit.length}`)
       const upload = () => uploadPicture('sticker', file)
@@ -62,7 +67,8 @@ export function usePackForm({ pack, group, limit }: PackFormOf) {
         })
         added.push({ mediaId: id, caption: '', src: smallUrl })
       } catch (failure) {
-        problems.add(errorText(failure))
+        // The server's words for such a file name the same kinds and sizes.
+        if (!(said && failure instanceof ApiError && UNFIT.includes(failure.code))) problems.add(errorText(failure))
       }
       if (!there.current) return
     }
@@ -71,6 +77,7 @@ export function usePackForm({ pack, group, limit }: PackFormOf) {
     setItems((now) => [...now, ...added])
     setBusy(false)
     setError([...problems].join(' '))
+    setNotAdded(files.length - added.length)
   }
 
   /** True once it is done, while the form is still there; it stays busy then, about to go. */
@@ -78,6 +85,7 @@ export function usePackForm({ pack, group, limit }: PackFormOf) {
     if (busy) return false
     setBusy(true)
     setError('')
+    setNotAdded(0)
     try {
       await api(path, options)
       return there.current
@@ -107,6 +115,8 @@ export function usePackForm({ pack, group, limit }: PackFormOf) {
     progress,
     /** What couldn't be added, or why the pack couldn't be saved. */
     error,
+    /** How many of the files picked last couldn't be added: then that is what `error` is about. */
+    notAdded,
     /** Whether something would be lost with the form. */
     changed:
       name !== (pack?.name ?? '') ||

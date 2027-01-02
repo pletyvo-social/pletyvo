@@ -124,9 +124,9 @@ function Collection({ packs: { collection, leaving, order, uncollect }, onOpen }
   }
 
   const choices = (pack: Pack, at: number): MenuItem[] => [
-    ...(at > 0 ? [{ id: 'earlier', label: t('stickers.earlier'), icon: 'chevronLeft' as const, onSelect: () => put(pack, at, at - 1) }] : []),
+    ...(at > 0 ? [{ id: 'earlier', label: t('stickers.earlier'), icon: 'chevronUp' as const, onSelect: () => put(pack, at, at - 1) }] : []),
     ...(at < collection.length - 1
-      ? [{ id: 'later', label: t('stickers.later'), icon: 'chevronRight' as const, onSelect: () => put(pack, at, at + 1) }]
+      ? [{ id: 'later', label: t('stickers.later'), icon: 'chevronDown' as const, onSelect: () => put(pack, at, at + 1) }]
       : []),
     { id: 'uncollect', label: t('stickers.uncollect'), icon: 'trash', onSelect: () => void letGo(pack, at) },
   ]

@@ -139,6 +139,7 @@
       "collected": "Added to your collection.",
       "uncollected": "Removed from your collection.",
       "place": "Place in the pack",
+      "notAdded": "Not added: {{number}}",
       "deleteTitle": "Delete the pack “{{name}}”?",
       "deleteBody": "Sent stickers will remain visible.",
       "takeSticker": "Remove this sticker for good?",
