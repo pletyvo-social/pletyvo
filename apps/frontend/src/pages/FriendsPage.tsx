@@ -9,6 +9,7 @@ import {
   useFriendSummary,
 } from '@pletyvo/core/friends'
 import { openConversation } from '@pletyvo/core/messages/api'
+import { messagingErrorText } from '@pletyvo/core/messages/errors'
 import { useMyProfile } from '@pletyvo/core/myProfile'
 import { useFormatRelative } from '@pletyvo/core/time'
 import { actorName, serverOf } from '@pletyvo/core/views'
@@ -25,7 +26,6 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Icon } from '../components/Icon'
 import { LoadState } from '../components/LoadState'
 import { Menu } from '../components/Menu'
-import { messagingErrorText } from './messages/errors'
 import page from './Page.module.css'
 import styles from './FriendsPage.module.css'
 

@@ -1,3 +1,4 @@
+import { messagingErrorText } from '@pletyvo/core/messages/errors'
 import { usePicturePick } from '@pletyvo/core/usePicturePick'
 import type { GroupProfile } from '@pletyvo/e2ee'
 import { useRef, useState } from 'react'
@@ -8,7 +9,6 @@ import { browserFiles } from '../../lib/draftImages'
 import { PICTURE_ACCEPT } from '../../lib/heic'
 import { groupPicture } from '../../lib/messages/groupPicture'
 import { ChatDialog } from './ChatDialog'
-import { messagingErrorText } from './errors'
 import { GroupAvatar } from './GroupAvatar'
 import styles from './Messages.module.css'
 

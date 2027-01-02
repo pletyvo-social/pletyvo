@@ -1,5 +1,6 @@
 import { ApiError } from '@pletyvo/api-client/api'
 import { type Device, KeysChangedError } from '@pletyvo/core/e2ee/device'
+import { isNotFederated, messagingErrorText } from '@pletyvo/core/messages/errors'
 import { useInvitees } from '@pletyvo/core/messages/invitees'
 import { useMyProfile } from '@pletyvo/core/myProfile'
 import { addressErrorText, addressOf, mayFindLater } from '@pletyvo/core/search'
@@ -15,7 +16,6 @@ import { Icon } from '../../components/Icon'
 import { TextField } from '../../components/TextField'
 import { ChangedKeys } from './ChangedKeys'
 import { ChatDialog } from './ChatDialog'
-import { isNotFederated, messagingErrorText } from './errors'
 import styles from './Messages.module.css'
 
 type Props = {

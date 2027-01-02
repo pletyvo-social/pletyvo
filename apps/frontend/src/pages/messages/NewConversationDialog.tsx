@@ -1,4 +1,5 @@
 import { openConversation } from '@pletyvo/core/messages/api'
+import { isNotFederated, messagingErrorText } from '@pletyvo/core/messages/errors'
 import { recipientOf } from '@pletyvo/core/messages/format'
 import { useMyProfile } from '@pletyvo/core/myProfile'
 import { usePaged } from '@pletyvo/core/usePaged'
@@ -11,7 +12,6 @@ import { Link, useNavigate } from 'react-router'
 import { ActorAvatar } from '../../components/ActorAvatar'
 import { Button } from '../../components/Button'
 import { TextField } from '../../components/TextField'
-import { isNotFederated, messagingErrorText } from './errors'
 import styles from './Messages.module.css'
 
 /** Wait this long after the last keystroke before looking friends up. */

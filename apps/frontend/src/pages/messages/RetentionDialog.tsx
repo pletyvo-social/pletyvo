@@ -1,8 +1,8 @@
+import { messagingErrorText } from '@pletyvo/core/messages/errors'
 import { RETENTION_CHOICES, retentionMinutes } from '@pletyvo/core/messages/retention'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../components/Button'
-import { messagingErrorText } from './errors'
 import styles from './Messages.module.css'
 import { retentionChoice } from './retentionText'
 

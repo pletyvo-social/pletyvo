@@ -1,3 +1,4 @@
+import { messagingErrorText } from '@pletyvo/core/messages/errors'
 import type { FileRef, VideoInfo } from '@pletyvo/core/messages/files'
 import { markPlayed, usePlayed } from '@pletyvo/core/messages/played'
 import { formatDuration } from '@pletyvo/core/time'
@@ -22,7 +23,6 @@ import {
   useSounding,
 } from '../../lib/messages/playback'
 import { useAttachment, useFacts, useInView, useObjectUrl, useSource } from './attachments'
-import { messagingErrorText } from './errors'
 import { focusThread } from './threadFocus'
 import styles from './Videos.module.scss'
 

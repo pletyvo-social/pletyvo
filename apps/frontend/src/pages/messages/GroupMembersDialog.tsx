@@ -1,4 +1,5 @@
 import type { Device } from '@pletyvo/core/e2ee/device'
+import { messagingErrorText } from '@pletyvo/core/messages/errors'
 import type { GroupThreadState } from '@pletyvo/core/messages/groupThread'
 import { useMyProfile } from '@pletyvo/core/myProfile'
 import { actorName, actorPath } from '@pletyvo/core/views'
@@ -12,7 +13,6 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Icon } from '../../components/Icon'
 import { Menu, type MenuItem } from '../../components/Menu'
 import { ChatDialog } from './ChatDialog'
-import { messagingErrorText } from './errors'
 import styles from './Messages.module.css'
 import { SafetyCodeDialog } from './SafetyCodeDialog'
 
